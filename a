@@ -7113,7 +7113,7 @@
                 updateTabGestores(dadosFiltrados1, dadosFiltrados2);
                 updateTabCorretoras(dadosFiltrados1, dadosFiltrados2);
                 updateTabLeadtime(dadosFiltrados1, dadosFiltrados2, diasUnicos1, diasUnicos2);
-                updateTabCanceladas(canceladas1);
+                updateTabCanceladas(dadosFiltrados1, canceladas1);
                 updateTabNatureza(dadosFiltrados1, dadosFiltrados2);
                 updateTabHeatmap(dadosFiltrados1);
                 updateTabQualidade(dadosFiltrados1, canceladas1);
@@ -8171,7 +8171,7 @@
             }
         }
 
-        function updateTabCanceladas(canceladas) {
+        function updateTabCanceladas(dados, canceladas) {
             let totalCancel = 0;
             let totalFinCancel = 0;
             const hStats = {};
@@ -8183,12 +8183,13 @@
                 if (hStats[d.hour] !== undefined) hStats[d.hour] += d.volume;
             });
 
-            // Calcular taxa de cancelamento
-            const totalGeral = rawData.length + rawDataCanceladas.length;
-            const taxaCancel = totalGeral > 0 ? Math.round((totalCancel / totalGeral) * 100) : 0;
+            // Calcular taxa sobre o período/filtros ativos, sem arredondar <0,5% para 0%
+            const totalAtivas = dados.reduce((acc, d) => acc + d.volume, 0);
+            const totalGeral = totalAtivas + totalCancel;
+            const taxaCancel = totalGeral > 0 ? (totalCancel / totalGeral) * 100 : 0;
 
             document.getElementById('kpiCancelTotal').innerText = totalCancel.toLocaleString('pt-BR');
-            document.getElementById('kpiCancelRate').innerText = taxaCancel + '%';
+            document.getElementById('kpiCancelRate').innerText = taxaCancel.toFixed(2).replace('.', ',') + '%';
             document.getElementById('kpiCancelFin').innerText = formatBRLShort(totalFinCancel);
             // Dados para o gráfico
             const dCancel = [];
