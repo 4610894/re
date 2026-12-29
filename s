@@ -1,106 +1,120 @@
-/* === ESTILOS COMPLEMENTARES DAS DEMAIS VISÕES RV === */
-.rv-rank-fill.coral {
-  background: linear-gradient(90deg, #fb7185 0%, #f59e0b 100%);
-}
+                <!-- ============================================ -->
+                <!-- CONTAINER ÁREA: HOME (Volumetria Consolidada)-->
+                <!-- ============================================ -->
+                <div id="area-home" class="area-content active">
 
-.rv-toggle-group {
-  display: inline-flex;
-  background: rgba(5, 14, 28, 0.85);
-  border: 1px solid rgba(56, 189, 248, 0.25);
-  border-radius: 999px;
-  padding: 3px;
-  gap: 3px;
-}
-.rv-toggle-btn {
-  border: none;
-  background: transparent;
-  color: #94a3b8;
-  font-size: 11px;
-  font-weight: 600;
-  padding: 5px 11px;
-  border-radius: 999px;
-  cursor: pointer;
-  font-family: inherit;
-  transition: all 0.15s ease;
-}
-.rv-toggle-btn:hover { color: #ffffff; }
-.rv-toggle-btn.active {
-  background: rgba(24, 228, 255, 0.22);
-  color: #ffffff;
-}
+                    <!-- Toolbar de Volumetria e Exportação -->
+                    <div class="home-toolbar">
+                        <div class="home-toolbar-left">
+                            <span style="font-size: 11px; color: var(--text-secondary); font-weight: 700; text-transform: uppercase;">Período da Volumetria:</span>
+                            <select id="homeMesRef" class="home-select-mes" onchange="atualizarHomeVolumetria()">
+                                <option value="GLOBAL">Período Base (Filtros do Topo)</option>
+                            </select>
+                            <label class="rv-chk-label" style="margin-left: 6px;">
+                                <input type="checkbox" id="homeIncluirCanceladas" checked onchange="atualizarHomeVolumetria()">
+                                Incluir canceladas
+                            </label>
+                        </div>
+                        <div class="home-toolbar-right">
+                            <span id="homePeriodoInfo" style="font-size: 11px; color: var(--text-secondary);"></span>
+                            <button class="btn-excel" onclick="exportarExcelVolumetriaHome()">
+                                <span>📊</span> Exportar Excel (.xlsx)
+                            </button>
+                        </div>
+                    </div>
 
-.rv-heatmap-wrap { overflow-x: auto; margin-top: 8px; }
-.rv-heatmap-table {
-  width: 100%;
-  border-collapse: separate;
-  border-spacing: 3px;
-  font-size: 10.5px;
-}
-.rv-heatmap-table th {
-  color: #94a3b8;
-  font-weight: 600;
-  padding: 6px 4px;
-  text-align: center;
-}
-.rv-heatmap-table th.rv-row-lbl {
-  text-align: left;
-  padding-right: 10px;
-  color: #e2e8f0;
-  white-space: nowrap;
-  max-width: 140px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.rv-hm-cell {
-  text-align: center;
-  padding: 8px 4px;
-  border-radius: 6px;
-  font-weight: 700;
-  font-variant-numeric: tabular-nums;
-  transition: transform 0.12s;
-  min-width: 44px;
-}
-.rv-hm-cell:hover {
-  transform: scale(1.07);
-  outline: 1px solid #ffffff;
-  position: relative;
-  z-index: 2;
-}
+                    <!-- KPIs Consolidados (Todas as Áreas) -->
+                    <div class="kpi-grid-4-cols">
+                        <div class="kpi-card status-green">
+                            <span class="kpi-title">Volume Global Processado</span>
+                            <span class="kpi-value" id="kpiHomeVol">0</span>
+                            <span class="kpi-sub" id="kpiHomeVolSub">Operações consolidadas</span>
+                        </div>
+                        <div class="kpi-card status-green">
+                            <span class="kpi-title">Financeiro Global Movimentado</span>
+                            <span class="kpi-value" id="kpiHomeFin">R$ 0,00</span>
+                            <span class="kpi-sub" id="kpiHomeFinSub">Acumulado no período</span>
+                        </div>
+                        <div class="kpi-card">
+                            <span class="kpi-title">Média Diária Consolidada</span>
+                            <span class="kpi-value" style="color: var(--accent-cyan);" id="kpiHomeMediaDia">0</span>
+                            <span class="kpi-sub" id="kpiHomeDiasSub">0 dias úteis • 0 áreas com dados</span>
+                        </div>
+                        <div class="kpi-card">
+                            <span class="kpi-title">Saúde do SLA (SELIC)</span>
+                            <span class="kpi-value" id="kpiHomeSLA">0%</span>
+                            <span class="kpi-sub alert">Aderência ≤ 60 min</span>
+                        </div>
+                    </div>
 
-.rv-score-wrap {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 120px;
-}
-.rv-score-track {
-  flex: 1;
-  height: 8px;
-  background: rgba(148, 163, 184, 0.16);
-  border-radius: 99px;
-  overflow: hidden;
-}
-.rv-score-fill {
-  height: 100%;
-  border-radius: 99px;
-}
+                    <!-- Gráficos Gerais de Volumetria -->
+                    <div class="rv-grid-2">
+                        <div class="chart-container" style="height: 330px; margin-bottom: 0;">
+                            <div class="title">
+                                <div>
+                                    <h3>Evolução Diária de Volumetria por Área</h3>
+                                    <small id="subHomeEvolucao" class="sub">Comparativo diário consolidado</small>
+                                </div>
+                                <div class="evol-toggle" id="toggleHomeMetric">
+                                    <button class="active" onclick="setHomeChartMetric('qtd', this)">Quantidade</button>
+                                    <button onclick="setHomeChartMetric('fin', this)">Financeiro</button>
+                                </div>
+                            </div>
+                            <div style="position: relative; flex: 1; min-height: 0; width: 100%;">
+                                <canvas id="chartHomeEvolucao"></canvas>
+                            </div>
+                        </div>
 
-.rv-placeholder-box {
-  text-align: center;
-  padding: 42px 24px;
-  border: 1px dashed rgba(56, 189, 248, 0.35);
-  border-radius: 14px;
-  background: rgba(8, 20, 38, 0.55);
-}
-.rv-placeholder-box h3 {
-  font-size: 17px;
-  color: #ffffff;
-  margin-bottom: 8px;
-}
-.rv-placeholder-box p {
-  font-size: 12.5px;
-  color: #94a3b8;
-  max-width: 620px;
-  margin: 0 auto 14px;
-  line-height: 1.55;
-}
+                        <div class="chart-container" style="height: 330px; margin-bottom: 0;">
+                            <div class="title">
+                                <div>
+                                    <h3>Participação por Área</h3>
+                                    <small id="subHomeDist" class="sub">Total acumulado no período</small>
+                                </div>
+                                <span class="tag">CROSS-AREA</span>
+                            </div>
+                            <div style="position: relative; flex: 1; min-height: 0; width: 100%;">
+                                <canvas id="chartHomeDistribuicao"></canvas>
+                            </div>
+                        </div>
+                    </div>
+
+                    <!-- Resumo Consolidado por Área -->
+                    <div class="table-container" style="margin-bottom: 18px;">
+                        <div class="rv-table-toolbar">
+                            <div class="title" style="margin-bottom: 0;">
+                                <h3>Resumo Consolidado por Área</h3>
+                            </div>
+                            <span class="tag">CLIQUE NA ÁREA PARA DETALHAR</span>
+                        </div>
+                        <div class="tablewrap">
+                            <table>
+                                <thead>
+                                    <tr>
+                                        <th>Área</th>
+                                        <th>Status Base</th>
+                                        <th style="text-align:right;">Dias Úteis</th>
+                                        <th style="text-align:right;">Quantidade Total</th>
+                                        <th style="text-align:right;">Média / Dia</th>
+                                        <th style="text-align:right;">Financeiro Total</th>
+                                        <th style="text-align:right;">Ticket Médio</th>
+                                        <th style="text-align:right;">% Share (Qtd)</th>
+                                    </tr>
+                                </thead>
+                                <tbody id="homeResumoTbody"></tbody>
+                            </table>
+                        </div>
+                    </div>
+
+                    <!-- Matriz Diária Lado a Lado (Espelho da Planilha Excel) -->
+                    <div class="table-container">
+                        <div class="rv-table-toolbar">
+                            <div class="title" style="margin-bottom: 0;">
+                                <h3>Volumetria Diária por Área (Modelo Planilha Executiva)</h3>
+                            </div>
+                            <span class="tag">DATA × QUANTIDADE × FINANCEIRO</span>
+                        </div>
+                        <div id="homeMatrizWrap" class="home-matrix-wrap"></div>
+                    </div>
+
+                </div>
