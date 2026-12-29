@@ -16,8 +16,10 @@ FROM db_corp_custodiademercadodecapitais_gestaoliquidacaorvder_sor_01.tb_boleta_
 INNER JOIN db_corp_custodiademercadodecapitais_gestaoliquidacaorvder_sor_01.tb_negocio_renda_variavel AS n
     ON b.codigo_boleta = n.codigo_boleta
    AND b.data_operacao = n.data_operacao
-WHERE b.data_operacao BETWEEN DATE '2026-12-01' AND DATE '2026-12-31'
-  AND n.data_operacao BETWEEN DATE '2026-12-01' AND DATE '2026-12-31'
+WHERE b.data_operacao >= DATE '{{DATA_INICIO}}'
+  AND b.data_operacao <  DATE '{{DATA_FIM_EXCLUSIVA}}'
+  AND n.data_operacao >= DATE '{{DATA_INICIO}}'
+  AND n.data_operacao <  DATE '{{DATA_FIM_EXCLUSIVA}}'
 GROUP BY
     b.codigo_boleta,
     b.data_operacao,
@@ -30,4 +32,4 @@ GROUP BY
     n.codigo_titulo,
     b.situacao_boleta,
     b.data_recepcao,
-    b.origem_boleta;
+    b.origem_boleta
