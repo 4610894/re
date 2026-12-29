@@ -1,35 +1,63 @@
-SELECT
-    b.codigo_boleta,
-    b.data_operacao,
-    n.data_pregao,
-    n.natureza,
-    n.tipo_mercado,
-    n.gestor,
-    n.corretora,
-    n.cliente,
-    n.codigo_titulo,
-    SUM(n.valor_operacao) AS valor_operacao,
-    b.situacao_boleta,
-    b.data_recepcao,
-    b.origem_boleta
-FROM db_corp_custodiademercadodecapitais_gestaoliquidacaorvder_sor_01.tb_boleta_renda_variavel AS b
-INNER JOIN db_corp_custodiademercadodecapitais_gestaoliquidacaorvder_sor_01.tb_negocio_renda_variavel AS n
-    ON b.codigo_boleta = n.codigo_boleta
-   AND b.data_operacao = n.data_operacao
-WHERE b.data_operacao >= DATE '{{DATA_INICIO}}'
-  AND b.data_operacao <  DATE '{{DATA_FIM_EXCLUSIVA}}'
-  AND n.data_operacao >= DATE '{{DATA_INICIO}}'
-  AND n.data_operacao <  DATE '{{DATA_FIM_EXCLUSIVA}}'
-GROUP BY
-    b.codigo_boleta,
-    b.data_operacao,
-    n.data_pregao,
-    n.natureza,
-    n.tipo_mercado,
-    n.gestor,
-    n.corretora,
-    n.cliente,
-    n.codigo_titulo,
-    b.situacao_boleta,
-    b.data_recepcao,
-    b.origem_boleta
+from typing import Callable, Optional
+
+
+
+
+
+def tratar_rv(df: pd.DataFrame) -> pd.DataFrame:
+    """Aplica tratamentos específicos para o dataset de Renda Variável."""
+
+    if "corretora" in df.columns:
+        df["corretora"] = df["corretora"].fillna("MIDDLE_ASSET")
+
+    return df
+
+
+def executar_extracao(
+    queries: list[Path],
+    database: str,
+    caminho_saida: Path,
+    nome_extracao: str,
+    origem_descricao: str,
+    incluir_arquivo_query: bool = True,
+    transformacao: Optional[Callable[[pd.DataFrame], pd.DataFrame]] = None,
+) -> None:
+    """Orquestra execução, tratamento e exportação de uma extração."""
+
+    try:
+        df_final = executar_queries(
+            queries=queries,
+            database=database,
+            nome_extracao=nome_extracao,
+            origem_descricao=origem_descricao,
+            incluir_arquivo_query=incluir_arquivo_query,
+        )
+
+        if transformacao is not None:
+            df_final = transformacao(df_final)
+
+        salvar_resultado(df_final, caminho_saida, nome_extracao)
+    except Exception as erro:
+        print(f"\nErro na extração {nome_extracao}: {erro}")
+
+
+
+
+
+
+
+
+
+    # 2) Extração Renda Variável -> rv.csv
+    queries_rv = [ARQUIVO_QUERY_RV] if ARQUIVO_QUERY_RV.exists() else []
+    executar_extracao(
+        queries=queries_rv,
+        database=ATHENA_DATABASE_RV,
+        caminho_saida=ARQUIVO_SAIDA_RV,
+        nome_extracao="RENDA VARIÁVEL",
+        origem_descricao=str(ARQUIVO_QUERY_RV),
+        incluir_arquivo_query=False,
+        transformacao=tratar_rv,
+    )
+
+
