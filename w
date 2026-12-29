@@ -1,1142 +1,658 @@
-function isCanceladaRV(sit) {
-  return String(sit || '').toLowerCase().includes('cancel');
-}
-function isEmAprovacaoRV(sit) {
-  const s = String(sit || '').toLowerCase();
-  return s.includes('em aprova') || s.includes('em aprov');
-}
-function isControleDocRV(sit) {
-  const s = String(sit || '').toLowerCase();
-  return s.includes('controle doc') || s.includes('doc');
-}
-function isAprovadaRV(sit) {
-  const s = String(sit || '').toLowerCase();
-  return s.includes('aprovad') && !isEmAprovacaoRV(s);
-}
-
-function statusBadgeClassRV(sit) {
-  if (isCanceladaRV(sit)) return 'rv-st-err';
-  if (isAprovadaRV(sit)) return 'rv-st-ok';
-  if (isEmAprovacaoRV(sit)) return 'rv-st-warn';
-  if (isControleDocRV(sit)) return 'rv-st-info';
-  return 'rv-st-info';
-}
-
-function atualizarDashboardRV() {
-  if (!rawDataRV.length) return;
-  const activeEl = document.querySelector('#area-rv .tab-content.active');
-  const activeTabId = activeEl ? activeEl.id : 'tab-rv-vol-intradiario';
-  renderActiveTabRV(activeTabId);
-  console.log('✅ Dashboard RV atualizado (' + activeTabId + ')');
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-// =========================================================================
-// MÓDULO RV — DEMAIS 10 VISÕES (PADRÃO B ADAPTADO À BASE REAL DE RV)
-// =========================================================================
-const rvCharts = {};
-const rvState = {
-  finFlags: { p75: true, base: true, comp: true },
-  cancelStatusFilter: 'Cancelada', // 'Cancelada' | 'Em Aprovação' | 'Controle DOC'
-  heatmapMetric: 'volume',         // 'volume' | 'financeiro'
-  clientesMetric: 'volume',        // 'volume' | 'financeiro'
-  rankingEntity: 'gestor',         // 'gestor' | 'corretora' | 'cliente'
-  entitySearch: { gestor: '', corretora: '' }
-};
-
-const fmtPctRV = (n) => fmtDecRV(n, 1) + '%';
-
-function shortOrigemRV(orig) {
-  const s = String(orig || '').toLowerCase();
-  if (s.includes('ok4')) return 'OK4 Web 3';
-  if (s.includes('pesc')) return 'Arquivo PESC';
-  if (s.includes('ot5') || s.includes('etf')) return 'ETF OT5';
-  return orig || 'N/D';
-}
-
-function normMercadoRV(m) {
-  const s = String(m || '').toLowerCase();
-  if (s.includes('op')) return 'Opção';
-  if (s.includes('vista')) return 'Vista';
-  return m || 'N/D';
-}
-
-function createChartRV(key, canvasId, config) {
-  if (rvCharts[key]) {
-    try { rvCharts[key].destroy(); } catch (e) {}
-    delete rvCharts[key];
-  }
-  const canvas = document.getElementById(canvasId);
-  if (!canvas) return null;
-  rvCharts[key] = new Chart(canvas.getContext('2d'), config);
-  return rvCharts[key];
-}
-
-function rvBaseChartOptions(yFmt) {
-  return {
-    responsive: true,
-    maintainAspectRatio: false,
-    interaction: { mode: 'index', intersect: false },
-    animation: { duration: 450, easing: 'easeOutQuart' },
-    plugins: {
-      legend: {
-        labels: { color: '#cbd5e1', usePointStyle: true, boxWidth: 8, font: { size: 11 } }
-      },
-      tooltip: {
-        backgroundColor: 'rgba(6, 17, 33, 0.94)',
-        borderColor: 'rgba(24, 228, 255, 0.35)',
-        borderWidth: 1,
-        callbacks: yFmt ? { label: (ctx) => `${ctx.dataset.label}: ${yFmt(ctx.parsed.y)}` } : {}
-      }
-    },
-    scales: {
-      x: { grid: { color: 'rgba(255,255,255,.05)' }, ticks: { color: '#94a3b8' } },
-      y: {
-        beginAtZero: true,
-        grid: { color: 'rgba(255,255,255,.05)' },
-        ticks: { color: '#94a3b8', callback: yFmt || ((v) => fmtIntRV(v)) }
-      }
-    }
-  };
-}
-
-function setRvStateAndRender(prop, val, tabId) {
-  rvState[prop] = val;
-  renderActiveTabRV(tabId);
-}
-
-function renderActiveTabRV(tabId) {
-  if (!rawDataRV.length) return;
-  if (tabId === 'tab-rv-vol-intradiario') {
-    updateTabRvVolIntradiario();
-    return;
-  }
-
-  const el = document.getElementById(tabId);
-  if (!el) return;
-
-  const base = getFilteredDataRV(1);
-  const comp = getFilteredDataRV(2);
-
-  if (tabId === 'tab-rv-leadtime') {
-    renderTabRvLeadtime(el, base);
-    return;
-  }
-
-  if (!base.length) {
-    el.innerHTML = `<div class="chart-container rv-chart-box"><div class="rv-empty">Nenhuma boleta de RV encontrada no Período Base com os filtros selecionados.</div></div>`;
-    return;
-  }
-
-  switch (tabId) {
-    case 'tab-rv-financeiro': renderTabRvFinanceiro(el, base, comp); break;
-    case 'tab-rv-gestores':   renderTabRvEntity(el, base, 'gestor', 'Gestores', 'Gestor'); break;
-    case 'tab-rv-corretoras': renderTabRvEntity(el, base, 'corretora', 'Corretoras', 'Corretora'); break;
-    case 'tab-rv-canceladas': renderTabRvCanceladas(el, base); break;
-    case 'tab-rv-natureza':   renderTabRvNatureza(el, base); break;
-    case 'tab-rv-heatmap':    renderTabRvHeatmap(el, base); break;
-    case 'tab-rv-clientes':   renderTabRvClientes(el, base); break;
-    case 'tab-rv-qualidade':  renderTabRvQualidade(el, base); break;
-    case 'tab-rv-ranking':    renderTabRvRanking(el, base); break;
-  }
-}
-
-// -------------------------------------------------------------------------
-// TAB 2: FINANCEIRO POR HORÁRIO
-// -------------------------------------------------------------------------
-function renderTabRvFinanceiro(el, base, comp) {
-  const totalFin = base.reduce((a, b) => a + b.valor_operacao, 0);
-  const compFin  = comp.reduce((a, b) => a + b.valor_operacao, 0);
-  const varPct   = compFin > 0 ? ((totalFin - compFin) / compFin) * 100 : 0;
-  const ticket   = base.length ? totalFin / base.length : 0;
-
-  const stB = computeIntradayStatsRV(base, r => r.valor_operacao);
-  const stC = computeIntradayStatsRV(comp, r => r.valor_operacao);
-
-  const byOrigem  = groupTopRV(base, r => shortOrigemRV(r.origem_boleta), r => r.valor_operacao, 10);
-  const byMercado = groupTopRV(base, r => normMercadoRV(r.tipo_mercado), r => r.valor_operacao, 10);
-  const top20     = [...base].sort((a, b) => b.valor_operacao - a.valor_operacao).slice(0, 20);
-
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Volume Financeiro por Horário — Renda Variável</span></div>
-    <div class="rv-kpi-grid">
-      <div class="kpi-card kpi-card-status-green">
-        <div class="kpi-title">Volume Financeiro Total</div>
-        <div class="kpi-value">${fmtBRLShortRV(totalFin)}</div>
-        <div class="kpi-sub">${fmtIntRV(base.length)} boletas no período</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Ticket Médio</div>
-        <div class="kpi-value">${fmtBRLShortRV(ticket)}</div>
-        <div class="kpi-sub">Valor médio por operação</div>
-      </div>
-      <div class="kpi-card kpi-card-status-green">
-        <div class="kpi-title">Pico Financeiro Intraday</div>
-        <div class="kpi-value">${stB.peakHour}</div>
-        <div class="kpi-sub">${fmtBRLShortRV(stB.peakVal)}/dia na média</div>
-      </div>
-      <div class="kpi-card ${compFin > 0 ? (varPct >= 0 ? 'kpi-card-status-green' : 'kpi-card-status-red') : ''}">
-        <div class="kpi-title">Variação vs Comparação</div>
-        <div class="kpi-value">${compFin > 0 ? (varPct >= 0 ? '+' : '') + fmtPctRV(varPct) : '—'}</div>
-        <div class="kpi-sub">Comp: ${fmtBRLShortRV(compFin)}</div>
-      </div>
-    </div>
-
-    <div class="chart-container rv-chart-box" style="margin-bottom:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:flex-start; flex-wrap:wrap; gap:10px; margin-bottom:12px;">
-        <div>
-          <div class="title" style="margin-bottom:0;">Volume Financeiro Intraday (Média Diária por Horário)</div>
-          <div class="rv-chart-controls">
-            <label class="rv-chk-label"><input type="checkbox" id="toggleRvFinP75" ${rvState.finFlags.p75 ? 'checked' : ''} onchange="toggleChartLinesRvFin()"> P75/P25</label>
-            <label class="rv-chk-label"><input type="checkbox" id="toggleRvFinBase" ${rvState.finFlags.base ? 'checked' : ''} onchange="toggleChartLinesRvFin()"> Recepção Base</label>
-            <label class="rv-chk-label"><input type="checkbox" id="toggleRvFinComp" ${rvState.finFlags.comp ? 'checked' : ''} onchange="toggleChartLinesRvFin()"> Período Comparação</label>
-          </div>
-        </div>
-        <span class="tag">FINANCIAL FLOW</span>
-      </div>
-      <div style="position:relative; height:280px; width:100%;"><canvas id="chartRvFinIntraday"></canvas></div>
-    </div>
-
-    <div class="rv-grid-2">
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <div class="title" style="margin-bottom:0;">Financeiro por Origem</div>
-          <span class="tag">ORIGEM</span>
-        </div>
-        <div style="position:relative; height:235px; width:100%;"><canvas id="chartRvFinOrigem"></canvas></div>
-      </div>
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <div class="title" style="margin-bottom:0;">Financeiro por Tipo de Mercado</div>
-          <span class="tag">VISTA × OPÇÃO</span>
-        </div>
-        <div style="position:relative; height:235px; width:100%;"><canvas id="chartRvFinMercado"></canvas></div>
-      </div>
-    </div>
-
-    <div class="table-container">
-      <div class="rv-table-toolbar">
-        <div class="title" style="margin-bottom:0;">Top 20 Maiores Boletas Financeiras</div>
-        <span class="tag">HIGH VALUE</span>
-      </div>
-      <div class="tableWrap" style="max-height:420px; overflow-y:auto;">
-        <table>
-          <thead>
-            <tr><th>Boleta</th><th>Gestor</th><th>Corretora</th><th>Cliente</th><th>Título</th><th>Mercado</th><th>Origem</th><th>Valor (R$)</th><th>Situação</th></tr>
-          </thead>
-          <tbody>
-            ${top20.map(r => `
-              <tr>
-                <td style="font-weight:700; color:#7dd3fc;">${r.codigo_boleta}</td>
-                <td>${r.gestor}</td><td>${r.corretora}</td><td>${r.cliente}</td><td>${r.codigo_titulo}</td>
-                <td>${normMercadoRV(r.tipo_mercado)}</td><td>${shortOrigemRV(r.origem_boleta)}</td>
-                <td style="font-weight:700; color:#fbbf24;">${fmtBRLRV(r.valor_operacao)}</td>
-                <td><span class="rv-st-badge ${statusBadgeClassRV(r.situacao_boleta)}">${r.situacao_boleta}</span></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  const hasComp = comp.length > 0;
-  createChartRV('finIntraday', 'chartRvFinIntraday', {
-    type: 'line',
-    data: {
-      labels: RV_HOUR_LABELS,
-      datasets: [
-        { label: 'P75 (Base)', data: stB.p75, borderColor: 'transparent', backgroundColor: 'rgba(56, 189, 248, 0.13)', fill: '+1', pointRadius: 0, tension: 0.4 },
-        { label: 'P25 (Base)', data: stB.p25, borderColor: 'transparent', fill: false, pointRadius: 0, tension: 0.4 },
-        { label: 'Financeiro - Período Base', data: stB.mean, borderColor: '#38bdf8', backgroundColor: '#38bdf8', borderWidth: 3, pointRadius: 4, tension: 0.4, fill: false },
-        { label: 'Financeiro - Período Comparação', data: hasComp ? stC.mean : [], borderColor: '#ffa63b', backgroundColor: '#ffa63b', borderWidth: 2, borderDash: [6, 4], pointRadius: 3, tension: 0.4, fill: false }
-      ]
-    },
-    options: rvBaseChartOptions(fmtBRLShortRV)
-  });
-  toggleChartLinesRvFin();
-
-  createChartRV('finOrigem', 'chartRvFinOrigem', {
-    type: 'bar',
-    data: {
-      labels: byOrigem.map(x => x.name),
-      datasets: [{ label: 'Financeiro', data: byOrigem.map(x => x.val), backgroundColor: ['#18e4ff', '#34d399', '#fbbf24', '#a78bfa'], borderRadius: 8 }]
-    },
-    options: rvBaseChartOptions(fmtBRLShortRV)
-  });
-
-  createChartRV('finMercado', 'chartRvFinMercado', {
-    type: 'doughnut',
-    data: {
-      labels: byMercado.map(x => x.name),
-      datasets: [{ data: byMercado.map(x => x.val), backgroundColor: ['#0ea5e9', '#a78bfa', '#14b8a6', '#fbbf24'], borderWidth: 0 }]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: {
-        legend: { position: 'right', labels: { color: '#cbd5e1', font: { size: 11.5 } } },
-        tooltip: { callbacks: { label: (ctx) => `${ctx.label}: ${fmtBRLShortRV(ctx.parsed)}` } }
-      }
-    }
-  });
-}
-
-function toggleChartLinesRvFin() {
-  const c = rvCharts.finIntraday;
-  if (!c) return;
-  rvState.finFlags.p75  = document.getElementById('toggleRvFinP75')?.checked ?? true;
-  rvState.finFlags.base = document.getElementById('toggleRvFinBase')?.checked ?? true;
-  rvState.finFlags.comp = document.getElementById('toggleRvFinComp')?.checked ?? true;
-  const ds = c.data.datasets;
-  if (ds[0]) ds[0].hidden = !rvState.finFlags.p75;
-  if (ds[1]) ds[1].hidden = !rvState.finFlags.p75;
-  if (ds[2]) ds[2].hidden = !rvState.finFlags.base;
-  if (ds[3]) ds[3].hidden = !rvState.finFlags.comp || !(ds[3].data && ds[3].data.length > 0);
-  c.update();
-}
-
-// -------------------------------------------------------------------------
-// TAB 3 & TAB 4: TOP GESTORES / TOP CORRETORAS
-// -------------------------------------------------------------------------
-function renderTabRvEntity(el, base, field, plural, singular) {
-  const map = new Map();
-  base.forEach(r => {
-    const k = r[field] || 'N/D';
-    if (!map.has(k)) map.set(k, { name: k, vol: 0, fin: 0, aprov: 0, emAprov: 0, doc: 0, canc: 0, after18: 0 });
-    const o = map.get(k);
-    o.vol++;
-    o.fin += r.valor_operacao;
-    if (isCanceladaRV(r.situacao_boleta)) o.canc++;
-    else if (isEmAprovacaoRV(r.situacao_boleta)) o.emAprov++;
-    else if (isAprovadaRV(r.situacao_boleta)) o.aprov++;
-    else if (isControleDocRV(r.situacao_boleta)) o.doc++;
-    if (r.after18) o.after18++;
-  });
-
-  const list = [...map.values()].map(o => ({
-    ...o,
-    ticket:     o.vol ? o.fin / o.vol : 0,
-    aprovPct:   o.vol ? (o.aprov / o.vol) * 100 : 0,
-    emAprovPct: o.vol ? (o.emAprov / o.vol) * 100 : 0,
-    cancPct:    o.vol ? (o.canc / o.vol) * 100 : 0,
-    after18Pct: o.vol ? (o.after18 / o.vol) * 100 : 0
-  }));
-
-  const byVol  = [...list].sort((a, b) => b.vol - a.vol);
-  const byFin  = [...list].sort((a, b) => b.fin - a.fin);
-  const byCanc = [...list].sort((a, b) => b.cancPct - a.cancPct || b.canc - a.canc);
-  const top5Vol = byVol.slice(0, 5).reduce((a, b) => a + b.vol, 0);
-  const concTop5 = base.length ? (top5Vol / base.length) * 100 : 0;
-
-  const tbodyId  = `rvEntityTbody_${field}`;
-  const searchId = `rvEntitySearch_${field}`;
-  const savedQ   = rvState.entitySearch[field] || '';
-
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Ranking Analítico de ${plural}</span></div>
-    <div class="rv-kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-title">${plural} Ativos</div>
-        <div class="kpi-value">${fmtIntRV(list.length)}</div>
-        <div class="kpi-sub">Com operação no período</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Concentração Top 5</div>
-        <div class="kpi-value">${fmtPctRV(concTop5)}</div>
-        <div class="kpi-sub">${fmtIntRV(top5Vol)} de ${fmtIntRV(base.length)} boletas</div>
-      </div>
-      <div class="kpi-card kpi-card-status-green">
-        <div class="kpi-title">Líder em Volume</div>
-        <div class="kpi-value" style="font-size:18px;">${byVol[0]?.name || '-'}</div>
-        <div class="kpi-sub">${fmtIntRV(byVol[0]?.vol || 0)} operações</div>
-      </div>
-      <div class="kpi-card ${field === 'corretora' && (byCanc[0]?.cancPct || 0) > 5 ? 'kpi-card-status-red' : ''}">
-        <div class="kpi-title">${field === 'corretora' ? 'Maior Taxa Cancelamento' : 'Líder em Financeiro'}</div>
-        <div class="kpi-value" style="font-size:18px;">${field === 'corretora' ? (byCanc[0]?.name || '-') : (byFin[0]?.name || '-')}</div>
-        <div class="kpi-sub">${field === 'corretora' ? fmtPctRV(byCanc[0]?.cancPct || 0) + ` (${fmtIntRV(byCanc[0]?.canc || 0)} ops)` : fmtBRLShortRV(byFin[0]?.fin || 0)}</div>
-      </div>
-    </div>
-
-    <div class="rv-grid-2">
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div class="title" style="margin-bottom:0;">Top 10 ${plural} — Volume</div>
-          <span class="tag">VOLUME</span>
-        </div>
-        ${renderRankingRVHTML(byVol.slice(0, 10).map(x => ({ name: x.name, val: x.vol })), byVol[0]?.vol || 1, fmtIntRV)}
-      </div>
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div class="title" style="margin-bottom:0;">Top 10 ${plural} — Financeiro</div>
-          <span class="tag">FINANCEIRO</span>
-        </div>
-        ${renderRankingRVHTML(byFin.slice(0, 10).map(x => ({ name: x.name, val: x.fin })), byFin[0]?.fin || 1, fmtBRLShortRV, 'amber')}
-      </div>
-    </div>
-
-    <div class="table-container">
-      <div class="rv-table-toolbar">
-        <div class="title" style="margin-bottom:0;">Detalhamento Analítico de ${plural}</div>
-        <div style="display:flex; align-items:center; gap:10px;">
-          <input type="text" id="${searchId}" class="rv-search-input" placeholder="Filtrar ${singular.toLowerCase()}..." value="${savedQ}" />
-          <span class="tag">FULL TABLE</span>
-        </div>
-      </div>
-      <div class="tableWrap" style="max-height:440px; overflow-y:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>${singular}</th><th>Volume</th><th>Financeiro</th><th>Ticket Médio</th>
-              <th>% Aprovada</th><th>% Em Aprov.</th><th>% Pós-18h</th><th>% Cancelada</th>
-            </tr>
-          </thead>
-          <tbody id="${tbodyId}"></tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  const drawTable = (q) => {
-    const term = String(q || '').trim().toLowerCase();
-    const filtered = byVol.filter(x => !term || x.name.toLowerCase().includes(term));
-    document.getElementById(tbodyId).innerHTML = filtered.length ? filtered.map(x => `
-      <tr>
-        <td style="font-weight:700; color:#fff;">${x.name}</td>
-        <td>${fmtIntRV(x.vol)}</td>
-        <td style="color:#18e4ff; font-weight:600;">${fmtBRLShortRV(x.fin)}</td>
-        <td>${fmtBRLShortRV(x.ticket)}</td>
-        <td>${fmtPctRV(x.aprovPct)}</td>
-        <td>${fmtPctRV(x.emAprovPct)}</td>
-        <td>${fmtPctRV(x.after18Pct)}</td>
-        <td><span class="rv-st-badge ${x.cancPct > 10 ? 'rv-st-err' : x.cancPct > 3 ? 'rv-st-warn' : 'rv-st-ok'}">${fmtPctRV(x.cancPct)}</span></td>
-      </tr>
-    `).join('') : '<tr><td colspan="8" class="rv-empty">Nenhum registro encontrado.</td></tr>';
-  };
-
-  drawTable(savedQ);
-  document.getElementById(searchId).addEventListener('input', (e) => {
-    rvState.entitySearch[field] = e.target.value;
-    drawTable(e.target.value);
-  });
-}
-
-// -------------------------------------------------------------------------
-// TAB 5: LEADTIME (SLA) — AGUARDANDO DADOS DE HORÁRIO NA DATA DE OPERAÇÃO
-// -------------------------------------------------------------------------
-function renderTabRvLeadtime(el, base) {
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Leadtime &amp; Monitoramento de SLA — Renda Variável</span></div>
-    <div class="chart-container rv-chart-box">
-      <div class="rv-placeholder-box">
-        <span class="tag" style="margin-bottom:12px; display:inline-block;">EM IMPLANTAÇÃO • AGUARDANDO DADOS</span>
-        <h3>Visão de Leadtime (SLA) pronta para integração</h3>
-        <p>
-          A base atual de Renda Variável (<code>data/resultado.csv</code>) traz a coluna <code>data_operacao</code> apenas com a data (sem horário), o que impede o cálculo preciso em minutos até <code>data_recepcao</code>.
-        </p>
-        <p style="color:#cbd5e1; margin-bottom:0;">
-          Assim que o timestamp de negociação for incluído na extração, esta aba passará a exibir automaticamente: <b>Leadtime Médio</b>, <b>Horário Gargalo</b>, <b>Aderência SLA (&le; 15 min)</b>, <b>Curva Intraday</b> e <b>Top Atrasos por Gestor/Corretora</b>.<br/>
-          <span style="color:#38bdf8; font-size:11.5px;">Base filtrada atualmente conectada: ${fmtIntRV(base.length)} boletas no Período Base.</span>
-        </p>
-      </div>
-    </div>
-  `;
-}
-
-// -------------------------------------------------------------------------
-// TAB 6: OPERAÇÕES CANCELADAS & ANÁLISE DE SITUAÇÃO DA BOLETA
-// -------------------------------------------------------------------------
-function renderTabRvCanceladas(el, base) {
-  const cancRows    = base.filter(r => isCanceladaRV(r.situacao_boleta));
-  const emAprovRows = base.filter(r => isEmAprovacaoRV(r.situacao_boleta));
-  const docRows     = base.filter(r => isControleDocRV(r.situacao_boleta));
-  const aprovRows   = base.filter(r => isAprovadaRV(r.situacao_boleta));
-
-  const totalFin = base.reduce((a, b) => a + b.valor_operacao, 0);
-  const cancFin  = cancRows.reduce((a, b) => a + b.valor_operacao, 0);
-
-  const cancPct    = base.length ? (cancRows.length / base.length) * 100 : 0;
-  const aprovPct   = base.length ? (aprovRows.length / base.length) * 100 : 0;
-  const pendCount  = emAprovRows.length + docRows.length;
-  const cancFinPct = totalFin > 0 ? (cancFin / totalFin) * 100 : 0;
-
-  const stCanc    = computeIntradayStatsRV(cancRows);
-  const stEmAprov = computeIntradayStatsRV(emAprovRows);
-
-  const sitFocus = rvState.cancelStatusFilter;
-  const focusRows = sitFocus === 'Cancelada'
-    ? cancRows
-    : sitFocus === 'Em Aprovação'
-      ? emAprovRows
-      : docRows;
-
-  const topGest = groupTopRV(focusRows, r => r.gestor, () => 1, 10);
-  const topCorr = groupTopRV(focusRows, r => r.corretora, () => 1, 10);
-  const barStyle = sitFocus === 'Cancelada' ? 'coral' : sitFocus === 'Em Aprovação' ? 'amber' : '';
-
-  const sitCounts = [
-    { name: 'Aprovada',     val: aprovRows.length,   color: '#34d399' },
-    { name: 'Controle DOC', val: docRows.length,     color: '#38bdf8' },
-    { name: 'Em Aprovação', val: emAprovRows.length, color: '#fbbf24' },
-    { name: 'Cancelada',    val: cancRows.length,    color: '#fb7185' }
-  ];
-
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Análise de Situação das Boletas &amp; Cancelamentos</span></div>
-    <div class="rv-kpi-grid">
-      <div class="kpi-card ${cancPct > 5 ? 'kpi-card-status-red' : cancPct > 2 ? 'kpi-card-status-yellow' : 'kpi-card-status-green'}">
-        <div class="kpi-title">Taxa de Cancelamento</div>
-        <div class="kpi-value">${fmtPctRV(cancPct)}</div>
-        <div class="kpi-sub">${fmtIntRV(cancRows.length)} boletas canceladas</div>
-      </div>
-      <div class="kpi-card ${emAprovRows.length > 0 ? 'kpi-card-status-yellow' : ''}">
-        <div class="kpi-title">Fluxo Pendente (DOC + Aprov.)</div>
-        <div class="kpi-value">${fmtIntRV(pendCount)}</div>
-        <div class="kpi-sub">Em Aprov.: ${fmtIntRV(emAprovRows.length)} | DOC: ${fmtIntRV(docRows.length)}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Financeiro Cancelado</div>
-        <div class="kpi-value">${fmtBRLShortRV(cancFin)}</div>
-        <div class="kpi-sub">${fmtPctRV(cancFinPct)} do financeiro total</div>
-      </div>
-      <div class="kpi-card kpi-card-status-green">
-        <div class="kpi-title">Taxa de Aprovação</div>
-        <div class="kpi-value">${fmtPctRV(aprovPct)}</div>
-        <div class="kpi-sub">${fmtIntRV(aprovRows.length)} boletas aprovadas</div>
-      </div>
-    </div>
-
-    <div class="rv-grid-2">
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <div class="title" style="margin-bottom:0;">Distribuição por Situação da Boleta</div>
-          <span class="tag">STATUS MIX</span>
-        </div>
-        <div style="position:relative; height:235px; width:100%;"><canvas id="chartRvSitMix"></canvas></div>
-      </div>
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <div class="title" style="margin-bottom:0;">Incidência Intraday (Canceladas vs Em Aprovação)</div>
-          <span class="tag">INTRADAY</span>
-        </div>
-        <div style="position:relative; height:235px; width:100%;"><canvas id="chartRvCancIntra"></canvas></div>
-      </div>
-    </div>
-
-    <div class="chart-container rv-chart-box" style="margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <div>
-        <div class="title" style="margin-bottom:2px;">Detalhamento por Situação — ${sitFocus}</div>
-        <div style="font-size:11px; color:#94a3b8;">${fmtIntRV(focusRows.length)} boletas nesta situação no Período Base</div>
-      </div>
-      <div class="rv-toggle-group">
-        <button class="rv-toggle-btn ${sitFocus === 'Cancelada' ? 'active' : ''}" onclick="setRvStateAndRender('cancelStatusFilter','Cancelada','tab-rv-canceladas')">Cancelada (${fmtIntRV(cancRows.length)})</button>
-        <button class="rv-toggle-btn ${sitFocus === 'Em Aprovação' ? 'active' : ''}" onclick="setRvStateAndRender('cancelStatusFilter','Em Aprovação','tab-rv-canceladas')">Em Aprovação (${fmtIntRV(emAprovRows.length)})</button>
-        <button class="rv-toggle-btn ${sitFocus === 'Controle DOC' ? 'active' : ''}" onclick="setRvStateAndRender('cancelStatusFilter','Controle DOC','tab-rv-canceladas')">Controle DOC (${fmtIntRV(docRows.length)})</button>
-      </div>
-    </div>
-
-    <div class="rv-grid-2">
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div class="title" style="margin-bottom:0;">Top 10 Gestores — ${sitFocus}</div>
-          <span class="tag">GESTOR</span>
-        </div>
-        ${renderRankingRVHTML(topGest, topGest[0]?.val || 1, fmtIntRV, barStyle)}
-      </div>
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center;">
-          <div class="title" style="margin-bottom:0;">Top 10 Corretoras — ${sitFocus}</div>
-          <span class="tag">CONTRAPARTE</span>
-        </div>
-        ${renderRankingRVHTML(topCorr, topCorr[0]?.val || 1, fmtIntRV, barStyle)}
-      </div>
-    </div>
-
-    <div class="table-container">
-      <div class="rv-table-toolbar">
-        <div class="title" style="margin-bottom:0;">Boletas em "${sitFocus}" (Top 80 por Valor)</div>
-        <span class="tag">AUDITORIA STATUS</span>
-      </div>
-      <div class="tableWrap" style="max-height:420px; overflow-y:auto;">
-        <table>
-          <thead>
-            <tr><th>Boleta</th><th>Gestor</th><th>Corretora</th><th>Título</th><th>Mercado</th><th>Origem</th><th>Valor (R$)</th><th>Situação</th><th>Recepção</th></tr>
-          </thead>
-          <tbody>
-            ${[...focusRows].sort((a, b) => b.valor_operacao - a.valor_operacao).slice(0, 80).map(r => `
-              <tr>
-                <td style="font-weight:700; color:#7dd3fc;">${r.codigo_boleta}</td>
-                <td>${r.gestor}</td><td>${r.corretora}</td><td>${r.codigo_titulo}</td>
-                <td>${normMercadoRV(r.tipo_mercado)}</td><td>${shortOrigemRV(r.origem_boleta)}</td>
-                <td style="font-weight:600;">${fmtBRLRV(r.valor_operacao)}</td>
-                <td><span class="rv-st-badge ${statusBadgeClassRV(r.situacao_boleta)}">${r.situacao_boleta}</span></td>
-                <td style="color:#94a3b8;">${fmtDateTimeRV(r.dtRec)}</td>
-              </tr>
-            `).join('') || '<tr><td colspan="9" class="rv-empty">Nenhuma boleta nesta situação no período filtrado.</td></tr>'}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  createChartRV('sitMix', 'chartRvSitMix', {
-    type: 'bar',
-    data: {
-      labels: sitCounts.map(x => x.name),
-      datasets: [{ label: 'Boletas', data: sitCounts.map(x => x.val), backgroundColor: sitCounts.map(x => x.color), borderRadius: 8 }]
-    },
-    options: rvBaseChartOptions(fmtIntRV)
-  });
-
-  createChartRV('cancIntra', 'chartRvCancIntra', {
-    type: 'line',
-    data: {
-      labels: RV_HOUR_LABELS,
-      datasets: [
-        { label: 'Cancelada (média/dia)', data: stCanc.mean, borderColor: '#fb7185', backgroundColor: 'rgba(251,113,133,0.16)', fill: true, tension: 0.4, borderWidth: 2.5 },
-        { label: 'Em Aprovação (média/dia)', data: stEmAprov.mean, borderColor: '#fbbf24', backgroundColor: 'rgba(251,191,36,0.12)', fill: false, tension: 0.4, borderWidth: 2, borderDash: [5, 4] }
-      ]
-    },
-    options: rvBaseChartOptions(fmtIntRV)
-  });
-}
-
-// -------------------------------------------------------------------------
-// TAB 7: NATUREZA & MERCADOS (VISTA / OPÇÃO + 3 ORIGENS RV)
-// -------------------------------------------------------------------------
-function renderTabRvNatureza(el, base) {
-  const byNat  = groupTopRV(base, r => r.natureza, () => 1, 10);
-  const byMkt  = groupTopRV(base, r => normMercadoRV(r.tipo_mercado), () => 1, 10);
-  const byOrig = groupTopRV(base, r => shortOrigemRV(r.origem_boleta), () => 1, 10);
-
-  const compraFin = base.filter(r => r.natureza.toLowerCase().startsWith('c')).reduce((a, b) => a + b.valor_operacao, 0);
-  const vendaFin  = base.filter(r => r.natureza.toLowerCase().startsWith('v')).reduce((a, b) => a + b.valor_operacao, 0);
-  const netFin    = compraFin - vendaFin;
-
-  const compraHr = RV_HOURS.map(h => base.filter(r => r.hour === h && r.natureza.toLowerCase().startsWith('c')).length);
-  const vendaHr  = RV_HOURS.map(h => base.filter(r => r.hour === h && r.natureza.toLowerCase().startsWith('v')).length);
-
-  // Resumo cruzado Origem x Mercado
-  const crossMap = new Map();
-  base.forEach(r => {
-    const orig = shortOrigemRV(r.origem_boleta);
-    const mkt  = normMercadoRV(r.tipo_mercado);
-    const k = `${orig}|||${mkt}`;
-    if (!crossMap.has(k)) crossMap.set(k, { orig, mkt, vol: 0, fin: 0, canc: 0 });
-    const o = crossMap.get(k);
-    o.vol++; o.fin += r.valor_operacao;
-    if (isCanceladaRV(r.situacao_boleta)) o.canc++;
-  });
-  const crossList = [...crossMap.values()].sort((a, b) => b.vol - a.vol);
-
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Natureza, Mercados (Vista × Opção) &amp; Origens</span></div>
-    <div class="rv-kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-title">Natureza Predominante</div>
-        <div class="kpi-value">${byNat[0]?.name || '-'}</div>
-        <div class="kpi-sub">${fmtIntRV(byNat[0]?.val || 0)} operações (${fmtPctRV((byNat[0]?.val || 0) / Math.max(1, base.length) * 100)})</div>
-      </div>
-      <div class="kpi-card ${netFin >= 0 ? 'kpi-card-status-green' : 'kpi-card-status-red'}">
-        <div class="kpi-title">Saldo Net (Compra − Venda)</div>
-        <div class="kpi-value">${fmtBRLShortRV(netFin)}</div>
-        <div class="kpi-sub">C: ${fmtBRLShortRV(compraFin)} | V: ${fmtBRLShortRV(vendaFin)}</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Mercado Predominante</div>
-        <div class="kpi-value">${byMkt[0]?.name || '-'}</div>
-        <div class="kpi-sub">${fmtPctRV((byMkt[0]?.val || 0) / Math.max(1, base.length) * 100)} do volume</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Origem Principal</div>
-        <div class="kpi-value" style="font-size:19px;">${byOrig[0]?.name || '-'}</div>
-        <div class="kpi-sub">${fmtPctRV((byOrig[0]?.val || 0) / Math.max(1, base.length) * 100)} das boletas</div>
-      </div>
-    </div>
-
-    <div class="chart-container rv-chart-box" style="margin-bottom:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <div class="title" style="margin-bottom:0;">Distribuição Intraday por Natureza (Compra vs Venda)</div>
-        <span class="tag">FLOW</span>
-      </div>
-      <div style="position:relative; height:270px; width:100%;"><canvas id="chartRvNatIntra"></canvas></div>
-    </div>
-
-    <div class="rv-grid-2">
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <div class="title" style="margin-bottom:0;">Mix por Tipo de Mercado</div>
-          <span class="tag">MERCADOS</span>
-        </div>
-        <div style="position:relative; height:230px; width:100%;"><canvas id="chartRvMktMix"></canvas></div>
-      </div>
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-          <div class="title" style="margin-bottom:0;">Mix por Origem da Boleta</div>
-          <span class="tag">ORIGEM</span>
-        </div>
-        <div style="position:relative; height:230px; width:100%;"><canvas id="chartRvOrigMix"></canvas></div>
-      </div>
-    </div>
-
-    <div class="table-container">
-      <div class="rv-table-toolbar">
-        <div class="title" style="margin-bottom:0;">Consolidado Origem × Tipo de Mercado</div>
-        <span class="tag">BREAKDOWN</span>
-      </div>
-      <div class="tableWrap">
-        <table>
-          <thead><tr><th>Origem</th><th>Mercado</th><th>Volume</th><th>% Volume</th><th>Financeiro</th><th>Ticket Médio</th><th>% Cancelada</th></tr></thead>
-          <tbody>
-            ${crossList.map(x => `
-              <tr>
-                <td style="font-weight:700; color:#fff;">${x.orig}</td>
-                <td>${x.mkt}</td>
-                <td>${fmtIntRV(x.vol)}</td>
-                <td>${fmtPctRV((x.vol / Math.max(1, base.length)) * 100)}</td>
-                <td style="color:#18e4ff; font-weight:600;">${fmtBRLShortRV(x.fin)}</td>
-                <td>${fmtBRLShortRV(x.fin / Math.max(1, x.vol))}</td>
-                <td><span class="rv-st-badge ${x.canc / Math.max(1, x.vol) > 0.05 ? 'rv-st-err' : 'rv-st-ok'}">${fmtPctRV((x.canc / Math.max(1, x.vol)) * 100)}</span></td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  createChartRV('natIntra', 'chartRvNatIntra', {
-    type: 'bar',
-    data: {
-      labels: RV_HOUR_LABELS,
-      datasets: [
-        { label: 'Compra', data: compraHr, backgroundColor: '#18e4ff', borderRadius: 5 },
-        { label: 'Venda',  data: vendaHr,  backgroundColor: '#fb7185', borderRadius: 5 }
-      ]
-    },
-    options: rvBaseChartOptions(fmtIntRV)
-  });
-
-  createChartRV('mktMix', 'chartRvMktMix', {
-    type: 'doughnut',
-    data: { labels: byMkt.map(x => x.name), datasets: [{ data: byMkt.map(x => x.val), backgroundColor: ['#0ea5e9', '#a78bfa', '#14b8a6'], borderWidth: 0 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
-  });
-
-  createChartRV('origMix', 'chartRvOrigMix', {
-    type: 'doughnut',
-    data: { labels: byOrig.map(x => x.name), datasets: [{ data: byOrig.map(x => x.val), backgroundColor: ['#34d399', '#38bdf8', '#fbbf24', '#a78bfa'], borderWidth: 0 }] },
-    options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'right', labels: { color: '#cbd5e1' } } } }
-  });
-}
-
-// -------------------------------------------------------------------------
-// TAB 8: HEATMAP (VOLUME E FINANCEIRO)
-// -------------------------------------------------------------------------
-function renderTabRvHeatmap(el, base) {
-  const metric = rvState.heatmapMetric;
-  const dayNames = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex'];
-  const dayIdx   = [1, 2, 3, 4, 5];
-
-  const cellVal = (rows) => {
-    if (!rows.length) return 0;
-    if (metric === 'volume') return rows.length;
-    return rows.reduce((a, b) => a + b.valor_operacao, 0) / 1e6;
-  };
-  const fmtCell = (v) => {
-    if (v === 0) return '·';
-    return metric === 'volume' ? fmtIntRV(v) : fmtDecRV(v, 1) + 'M';
-  };
-
-  const buildMatrix = (labels, filterFn) => {
-    const grid = labels.map(lbl => RV_HOURS.map(h => cellVal(base.filter(r => r.hour === h && filterFn(r, lbl)))));
-    const maxV = Math.max(0.01, ...grid.flat());
-    return `
-      <div class="rv-heatmap-wrap">
-        <table class="rv-heatmap-table">
-          <thead><tr><th class="rv-row-lbl"></th>${RV_HOURS.map(h => `<th>${String(h).padStart(2, '0')}h</th>`).join('')}</tr></thead>
-          <tbody>
-            ${labels.map((lbl, rIdx) => `
-              <tr>
-                <th class="rv-row-lbl" title="${lbl}">${lbl}</th>
-                ${grid[rIdx].map((v, cIdx) => {
-                  const ratio = v / maxV;
-                  const bg = v === 0 ? 'rgba(15,31,56,0.5)' :
-                    metric === 'financeiro'
-                      ? `rgba(251, ${Math.round(191 - ratio * 65)}, ${Math.round(36 + ratio * 30)}, ${(0.16 + ratio * 0.74).toFixed(2)})`
-                      : `rgba(14, ${Math.round(165 + ratio * 55)}, ${Math.round(233 - ratio * 35)}, ${(0.16 + ratio * 0.74).toFixed(2)})`;
-                  const txtCol = ratio > 0.55 ? '#031525' : '#e2e8f0';
-                  return `<td class="rv-hm-cell" style="background:${bg}; color:${txtCol};" title="${lbl} às ${RV_HOUR_LABELS[cIdx]}: ${fmtCell(v)}">${fmtCell(v)}</td>`;
-                }).join('')}
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    `;
-  };
-
-  const top12Gestores = groupTopRV(base, r => r.gestor, () => 1, 12).map(x => x.name);
-
-  el.innerHTML = `
-    <div class="chart-container rv-chart-box" style="margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <div class="title" style="margin-bottom:0;">Mapa de Calor Operacional (08h às 21h)</div>
-      <div class="rv-toggle-group">
-        <button class="rv-toggle-btn ${metric === 'volume' ? 'active' : ''}" onclick="setRvStateAndRender('heatmapMetric','volume','tab-rv-heatmap')">Volume</button>
-        <button class="rv-toggle-btn ${metric === 'financeiro' ? 'active' : ''}" onclick="setRvStateAndRender('heatmapMetric','financeiro','tab-rv-heatmap')">Financeiro (R$ Mi)</button>
-      </div>
-    </div>
-
-    <div class="chart-container rv-chart-box" style="margin-bottom:18px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <div class="title" style="margin-bottom:0;">Dia da Semana × Horário</div>
-        <span class="tag">WEEKLY PATTERN</span>
-      </div>
-      ${buildMatrix(dayNames, (r, lbl) => r.dayOfWeek === dayIdx[dayNames.indexOf(lbl)])}
-    </div>
-
-    <div class="chart-container rv-chart-box">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-        <div class="title" style="margin-bottom:0;">Top 12 Gestores × Horário</div>
-        <span class="tag">GESTOR BEHAVIOR</span>
-      </div>
-      ${buildMatrix(top12Gestores, (r, lbl) => r.gestor === lbl)}
-    </div>
-  `;
-}
-
-// -------------------------------------------------------------------------
-// TAB 9: CLIENTES & TÍTULOS
-// -------------------------------------------------------------------------
-function renderTabRvClientes(el, base) {
-  const m = rvState.clientesMetric;
-  const valFn = m === 'volume' ? () => 1 : r => r.valor_operacao;
-  const fmtFn = m === 'volume' ? fmtIntRV : fmtBRLShortRV;
-
-  const uniqCli = new Set(base.map(r => r.cliente)).size;
-  const uniqTit = new Set(base.map(r => r.codigo_titulo)).size;
-  const topCli  = groupTopRV(base, r => r.cliente, valFn, 10);
-  const topTit  = groupTopRV(base, r => r.codigo_titulo, valFn, 10);
-
-  const top10CliVol = groupTopRV(base, r => r.cliente, () => 1, 10).reduce((a, b) => a + b.val, 0);
-  const concCli = base.length ? (top10CliVol / base.length) * 100 : 0;
-
-  const titMap = new Map();
-  base.forEach(r => {
-    const k = r.codigo_titulo;
-    if (!titMap.has(k)) titMap.set(k, { name: k, vol: 0, fin: 0, mkts: new Set() });
-    const o = titMap.get(k);
-    o.vol++; o.fin += r.valor_operacao; o.mkts.add(normMercadoRV(r.tipo_mercado));
-  });
-  const titList = [...titMap.values()].sort((a, b) => b.fin - a.fin);
-
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Clientes &amp; Títulos Negociados</span></div>
-    <div class="rv-kpi-grid">
-      <div class="kpi-card">
-        <div class="kpi-title">Clientes Únicos</div>
-        <div class="kpi-value">${fmtIntRV(uniqCli)}</div>
-        <div class="kpi-sub">Ativos no período</div>
-      </div>
-      <div class="kpi-card kpi-card-status-green">
-        <div class="kpi-title">Títulos Únicos</div>
-        <div class="kpi-value">${fmtIntRV(uniqTit)}</div>
-        <div class="kpi-sub">Ativos negociados</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Concentração Top 10 Clientes</div>
-        <div class="kpi-value">${fmtPctRV(concCli)}</div>
-        <div class="kpi-sub">Do volume total de boletas</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Título Mais Negociado</div>
-        <div class="kpi-value" style="font-size:19px;">${titList[0]?.name || '-'}</div>
-        <div class="kpi-sub">${fmtBRLShortRV(titList[0]?.fin || 0)}</div>
-      </div>
-    </div>
-
-    <div class="rv-grid-2">
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div class="title" style="margin-bottom:0;">Top 10 Clientes</div>
-          <div class="rv-toggle-group">
-            <button class="rv-toggle-btn ${m === 'volume' ? 'active' : ''}" onclick="setRvStateAndRender('clientesMetric','volume','tab-rv-clientes')">Volume</button>
-            <button class="rv-toggle-btn ${m === 'financeiro' ? 'active' : ''}" onclick="setRvStateAndRender('clientesMetric','financeiro','tab-rv-clientes')">Financeiro</button>
-          </div>
-        </div>
-        ${renderRankingRVHTML(topCli, topCli[0]?.val || 1, fmtFn)}
-      </div>
-      <div class="chart-container rv-chart-box" style="margin-bottom:0;">
-        <div style="display:flex; justify-content:space-between; align-items:center; gap:8px;">
-          <div class="title" style="margin-bottom:0;">Top 10 Títulos (codigo_titulo)</div>
-          <span class="tag">${m === 'volume' ? 'VOLUME' : 'FINANCEIRO'}</span>
-        </div>
-        ${renderRankingRVHTML(topTit, topTit[0]?.val || 1, fmtFn, 'amber')}
-      </div>
-    </div>
-
-    <div class="table-container">
-      <div class="rv-table-toolbar">
-        <div class="title" style="margin-bottom:0;">Catálogo de Títulos Negociados</div>
-        <input type="text" id="rvTitSearch" class="rv-search-input" placeholder="Filtrar título (ex: BPAC11, CSMG3)..." />
-      </div>
-      <div class="tableWrap" style="max-height:420px; overflow-y:auto;">
-        <table>
-          <thead><tr><th>Código Título</th><th>Mercados</th><th>Operações</th><th>Financeiro Total</th><th>Ticket Médio</th></tr></thead>
-          <tbody id="rvTitTbody"></tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  const drawTit = (q = '') => {
-    const t = q.trim().toLowerCase();
-    const list = titList.filter(x => !t || x.name.toLowerCase().includes(t));
-    document.getElementById('rvTitTbody').innerHTML = list.length ? list.map(x => `
-      <tr>
-        <td style="font-weight:700; color:#7dd3fc;">${x.name}</td>
-        <td>${[...x.mkts].join(', ')}</td>
-        <td>${fmtIntRV(x.vol)}</td>
-        <td style="font-weight:600;">${fmtBRLRV(x.fin)}</td>
-        <td>${fmtBRLShortRV(x.fin / Math.max(1, x.vol))}</td>
-      </tr>
-    `).join('') : '<tr><td colspan="5" class="rv-empty">Nenhum título encontrado.</td></tr>';
-  };
-  drawTit();
-  document.getElementById('rvTitSearch').addEventListener('input', e => drawTit(e.target.value));
-}
-
-// -------------------------------------------------------------------------
-// TAB 10: QUALIDADE & CORTE
-// -------------------------------------------------------------------------
-function renderTabRvQualidade(el, base) {
-  const after18 = base.filter(r => r.after18);
-  const divDates = base.filter(r => r.dateDivergence);
-  const zeroOrMissing = base.filter(r => r.valor_operacao <= 0 || r.gestor === 'N/D' || r.corretora === 'N/D');
-  const cancCount = base.filter(r => isCanceladaRV(r.situacao_boleta)).length;
-
-  const pctA18  = base.length ? (after18.length / base.length) * 100 : 0;
-  const pctDiv  = base.length ? (divDates.length / base.length) * 100 : 0;
-  const pctInc  = base.length ? (zeroOrMissing.length / base.length) * 100 : 0;
-  const pctCanc = base.length ? (cancCount / base.length) * 100 : 0;
-  const qualIndex = Math.max(0, Math.min(100, 100 - pctA18 * 0.5 - pctCanc * 2.0 - pctInc * 2.0 - Math.min(20, pctDiv * 0.2)));
-
-  const days = [...new Set(base.map(r => r.ymd))].sort();
-  const dayVols = days.map(d => base.filter(r => r.ymd === d).length);
-  const dayA18Pct = days.map(d => {
-    const sub = base.filter(r => r.ymd === d);
-    return sub.length ? (sub.filter(r => r.after18).length / sub.length) * 100 : 0;
-  });
-
-  const anomalies = base
-    .filter(r => r.after18 || isCanceladaRV(r.situacao_boleta) || isEmAprovacaoRV(r.situacao_boleta) || r.valor_operacao <= 0)
-    .slice(0, 80);
-
-  el.innerHTML = `
-    <div class="rv-section-title"><span>Qualidade Operacional &amp; Janela de Corte</span></div>
-    <div class="rv-kpi-grid">
-      <div class="kpi-card ${pctA18 > 20 ? 'kpi-card-status-yellow' : 'kpi-card-status-green'}">
-        <div class="kpi-title">% Recepção Pós-18h</div>
-        <div class="kpi-value">${fmtPctRV(pctA18)}</div>
-        <div class="kpi-sub">${fmtIntRV(after18.length)} boletas após janela</div>
-      </div>
-      <div class="kpi-card">
-        <div class="kpi-title">Pregão ≠ Data Operação</div>
-        <div class="kpi-value">${fmtIntRV(divDates.length)}</div>
-        <div class="kpi-sub">${fmtPctRV(pctDiv)} das operações (D+N)</div>
-      </div>
-      <div class="kpi-card ${zeroOrMissing.length > 0 ? 'kpi-card-status-red' : 'kpi-card-status-green'}">
-        <div class="kpi-title">Inconsistências Detectadas</div>
-        <div class="kpi-value">${fmtIntRV(zeroOrMissing.length)}</div>
-        <div class="kpi-sub">Valores zerados ou campos N/D</div>
-      </div>
-      <div class="kpi-card ${qualIndex >= 75 ? 'kpi-card-status-green' : qualIndex >= 55 ? 'kpi-card-status-yellow' : 'kpi-card-status-red'}">
-        <div class="kpi-title">Índice de Qualidade</div>
-        <div class="kpi-value">${fmtDecRV(qualIndex, 1)} / 100</div>
-        <div class="kpi-sub">Score consolidado de governança</div>
-      </div>
-    </div>
-
-    <div class="chart-container rv-chart-box" style="margin-bottom:20px;">
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
-        <div class="title" style="margin-bottom:0;">Evolução Diária: Volume vs % Pós-18h</div>
-        <span class="tag">CUTOFF MONITOR</span>
-      </div>
-      <div style="position:relative; height:270px; width:100%;"><canvas id="chartRvQualDaily"></canvas></div>
-    </div>
-
-    <div class="table-container">
-      <div class="rv-table-toolbar">
-        <div class="title" style="margin-bottom:0;">Auditoria de Anomalias e Corte (Top 80)</div>
-        <span class="tag">AUDIT LOG</span>
-      </div>
-      <div class="tableWrap" style="max-height:420px; overflow-y:auto;">
-        <table>
-          <thead><tr><th>Boleta</th><th>Gestor</th><th>Corretora</th><th>Valor (R$)</th><th>Situação</th><th>Recepção</th><th>Alertas Detectados</th></tr></thead>
-          <tbody>
-            ${anomalies.map(r => {
-              const tags = [];
-              if (r.after18) tags.push('<span class="rv-st-badge rv-st-warn">Pós-18h</span>');
-              if (isCanceladaRV(r.situacao_boleta)) tags.push('<span class="rv-st-badge rv-st-err">Cancelada</span>');
-              if (isEmAprovacaoRV(r.situacao_boleta)) tags.push('<span class="rv-st-badge rv-st-warn">Em Aprovação</span>');
-              if (r.valor_operacao <= 0) tags.push('<span class="rv-st-badge rv-st-err">Valor Zero</span>');
-              return `
-                <tr>
-                  <td style="font-weight:700; color:#7dd3fc;">${r.codigo_boleta}</td>
-                  <td>${r.gestor}</td><td>${r.corretora}</td>
-                  <td>${fmtBRLRV(r.valor_operacao)}</td>
-                  <td><span class="rv-st-badge ${statusBadgeClassRV(r.situacao_boleta)}">${r.situacao_boleta}</span></td>
-                  <td style="color:#94a3b8;">${fmtDateTimeRV(r.dtRec)}</td>
-                  <td style="display:flex; gap:5px;">${tags.join('')}</td>
-                </tr>
-              `;
-            }).join('') || '<tr><td colspan="7" class="rv-empty">Nenhuma anomalia encontrada no período.</td></tr>'}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-
-  createChartRV('qualDaily', 'chartRvQualDaily', {
-    type: 'bar',
-    data: {
-      labels: days.map(d => d.slice(5).split('-').reverse().join('/')),
-      datasets: [
-        { type: 'bar',  label: 'Volume Diário', data: dayVols, backgroundColor: 'rgba(56, 189, 248, 0.45)', borderRadius: 6, yAxisID: 'y' },
-        { type: 'line', label: '% Pós-18h',     data: dayA18Pct, borderColor: '#fbbf24', backgroundColor: '#fbbf24', borderWidth: 2.5, tension: 0.35, yAxisID: 'y1' }
-      ]
-    },
-    options: {
-      responsive: true, maintainAspectRatio: false,
-      plugins: { legend: { labels: { color: '#cbd5e1' } } },
-      scales: {
-        x:  { grid: { color: 'rgba(255,255,255,.05)' }, ticks: { color: '#94a3b8' } },
-        y:  { beginAtZero: true, grid: { color: 'rgba(255,255,255,.05)' }, ticks: { color: '#94a3b8', callback: v => fmtIntRV(v) } },
-        y1: { beginAtZero: true, max: 100, position: 'right', grid: { drawOnChartArea: false }, ticks: { color: '#fbbf24', callback: v => v + '%' } }
-      }
-    }
-  });
-}
-
-// -------------------------------------------------------------------------
-// TAB 11: RANKING OPERACIONAL (SCORECARD EXECUTIVO ADAPTADO PARA RV)
-// -------------------------------------------------------------------------
-function renderTabRvRanking(el, base) {
-  const ent = rvState.rankingEntity;
-  const map = new Map();
-  base.forEach(r => {
-    const k = r[ent] || 'N/D';
-    if (!map.has(k)) map.set(k, { name: k, vol: 0, fin: 0, aprov: 0, emAprov: 0, canc: 0, a18: 0 });
-    const o = map.get(k);
-    o.vol++; o.fin += r.valor_operacao;
-    if (isCanceladaRV(r.situacao_boleta)) o.canc++;
-    else if (isEmAprovacaoRV(r.situacao_boleta)) o.emAprov++;
-    else if (isAprovadaRV(r.situacao_boleta)) o.aprov++;
-    if (r.after18) o.a18++;
-  });
-
-  const list = [...map.values()].map(o => {
-    const cancPct    = o.vol ? (o.canc / o.vol) * 100 : 0;
-    const emAprovPct = o.vol ? (o.emAprov / o.vol) * 100 : 0;
-    const aprovPct   = o.vol ? (o.aprov / o.vol) * 100 : 0;
-    const a18Pct     = o.vol ? (o.a18 / o.vol) * 100 : 0;
-    // Score RV (sem Leadtime por enquanto): 50% baixa cancelamento + 25% baixa pendência Em Aprovação + 25% pontualidade pré-18h
-    const score = Math.max(0, Math.min(100,
-      Math.max(0, 100 - cancPct * 4) * 0.50 +
-      Math.max(0, 100 - emAprovPct * 2) * 0.25 +
-      Math.max(0, 100 - a18Pct * 1.5) * 0.25
-    ));
-    const status = score >= 78 ? 'Excelente' : score >= 58 ? 'Atenção' : 'Crítico';
-    const badge  = score >= 78 ? 'rv-st-ok' : score >= 58 ? 'rv-st-warn' : 'rv-st-err';
-    const barCol = score >= 78 ? '#34d399' : score >= 58 ? '#fbbf24' : '#fb7185';
-    return { ...o, ticket: o.fin / Math.max(1, o.vol), cancPct, emAprovPct, aprovPct, a18Pct, score, status, badge, barCol };
-  }).sort((a, b) => b.score - a.score || b.vol - a.vol);
-
-  el.innerHTML = `
-    <div class="chart-container rv-chart-box" style="margin-bottom:16px; display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px;">
-      <div>
-        <div class="title" style="margin-bottom:2px;">Scorecard Executivo de Saúde Operacional — RV</div>
-        <div style="font-size:11px; color:#94a3b8;">Score composto por baixa taxa de cancelamento (50%), baixa pendência Em Aprovação (25%) e pontualidade pré-18h (25%).</div>
-      </div>
-      <div class="rv-toggle-group">
-        <button class="rv-toggle-btn ${ent === 'gestor' ? 'active' : ''}" onclick="setRvStateAndRender('rankingEntity','gestor','tab-rv-ranking')">Por Gestor</button>
-        <button class="rv-toggle-btn ${ent === 'corretora' ? 'active' : ''}" onclick="setRvStateAndRender('rankingEntity','corretora','tab-rv-ranking')">Por Corretora</button>
-        <button class="rv-toggle-btn ${ent === 'cliente' ? 'active' : ''}" onclick="setRvStateAndRender('rankingEntity','cliente','tab-rv-ranking')">Por Cliente</button>
-      </div>
-    </div>
-
-    <div class="table-container">
-      <div class="tableWrap" style="max-height:540px; overflow-y:auto;">
-        <table>
-          <thead>
-            <tr>
-              <th>#</th><th>Entidade</th><th>Score de Saúde</th><th>Classificação</th>
-              <th>Volume</th><th>Financeiro</th><th>Ticket Médio</th>
-              <th>% Aprovada</th><th>% Em Aprov.</th><th>% Pós-18h</th><th>% Cancel.</th>
-            </tr>
-          </thead>
-          <tbody>
-            ${list.map((x, idx) => `
-              <tr>
-                <td style="color:#94a3b8; font-weight:700;">#${idx + 1}</td>
-                <td style="font-weight:700; color:#fff;">${x.name}</td>
-                <td>
-                  <div class="rv-score-wrap">
-                    <div class="rv-score-track"><div class="rv-score-fill" style="width:${x.score.toFixed(0)}%; background:${x.barCol};"></div></div>
-                    <span style="font-weight:700; width:30px; text-align:right;">${x.score.toFixed(0)}</span>
-                  </div>
-                </td>
-                <td><span class="rv-st-badge ${x.badge}">${x.status}</span></td>
-                <td>${fmtIntRV(x.vol)}</td>
-                <td style="color:#18e4ff; font-weight:600;">${fmtBRLShortRV(x.fin)}</td>
-                <td>${fmtBRLShortRV(x.ticket)}</td>
-                <td>${fmtPctRV(x.aprovPct)}</td>
-                <td>${fmtPctRV(x.emAprovPct)}</td>
-                <td>${fmtPctRV(x.a18Pct)}</td>
-                <td>${fmtPctRV(x.cancPct)}</td>
-              </tr>
-            `).join('')}
-          </tbody>
-        </table>
-      </div>
-    </div>
-  `;
-}
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
-
+            // =========================================================================
+            // HOME: VOLUMETRIA CONSOLIDADA MULTI-ÁREA + EXPORTAÇÃO EXCEL (.XLSX)
+            // =========================================================================
+            let homeChartMetric = 'qtd'; // 'qtd' | 'fin'
+            let lastHomeSnapshot = null;
+
+            const HOME_AREAS_CONFIG = [
+                { key: 'selic',   label: 'Selic',     areaId: 'area-selic',   color: '#18e4ff', source: 'selic' },
+                { key: 'rv',      label: 'RV',        areaId: 'area-rv',      color: '#22e3a1', source: 'boleta' },
+                { key: 'futuros', label: 'Futuros',   areaId: 'area-futuros', color: '#ffd166', source: 'boleta' },
+                { key: 'mrv',     label: 'Margem RV', areaId: 'area-mrv',     color: '#9b7bff', source: 'boleta' },
+                { key: 'md',      label: 'Margem D',  areaId: 'area-md',      color: '#5383ff', source: 'boleta' },
+                { key: 'termo',   label: 'Termo',     areaId: 'area-termo',   color: '#ff5c78', source: 'boleta' }
+            ];
+
+            function setHomeChartMetric(metric, btnEl) {
+                homeChartMetric = metric;
+                const grp = document.getElementById('toggleHomeMetric');
+                if (grp) grp.querySelectorAll('button').forEach(b => b.classList.remove('active'));
+                if (btnEl) btnEl.classList.add('active');
+                atualizarHomeVolumetria();
+            }
+
+            function fmtDateBRFromYMD(ymd) {
+                if (!ymd || ymd.length < 10) return ymd || '';
+                return `${ymd.slice(8, 10)}/${ymd.slice(5, 7)}/${ymd.slice(0, 4)}`;
+            }
+
+            function popularSeletorMesesHome() {
+                const select = document.getElementById('homeMesRef');
+                if (!select) return;
+
+                const mesesSet = new Set();
+                rawData.forEach(d => { if (d.dateStr) mesesSet.add(d.dateStr.slice(0, 7)); });
+                rawDataCanceladas.forEach(d => { if (d.dateStr) mesesSet.add(d.dateStr.slice(0, 7)); });
+                Object.values(boletaStores).forEach(st => {
+                    (st.data || []).forEach(d => { if (d.dateStr) mesesSet.add(d.dateStr.slice(0, 7)); });
+                });
+
+                const mesesOrdenados = [...mesesSet].sort().reverse();
+                const valorAtual = select.value || 'GLOBAL';
+
+                const mesesNomes = ['Jan', 'Fev', 'Mar', 'Abr', 'Mai', 'Jun', 'Jul', 'Ago', 'Set', 'Out', 'Nov', 'Dez'];
+                let html = '<option value="GLOBAL">Período Base (Filtros do Topo)</option>';
+                mesesOrdenados.forEach(ym => {
+                    const [ano, mes] = ym.split('-');
+                    const nome = mesesNomes[parseInt(mes, 10) - 1] || mes;
+                    html += `<option value="${ym}">${nome}/${ano} (${mes}/${ano})</option>`;
+                });
+
+                if (select.dataset.hash !== mesesOrdenados.join(',')) {
+                    select.innerHTML = html;
+                    select.dataset.hash = mesesOrdenados.join(',');
+                    if ([...select.options].some(o => o.value === valorAtual)) {
+                        select.value = valorAtual;
+                    } else if (mesesOrdenados.length > 0) {
+                        // Seleciona o mês mais recente automaticamente na primeira carga
+                        select.value = mesesOrdenados[0];
+                    }
+                }
+            }
+
+            function coletarSnapshotVolumetriaHome() {
+                popularSeletorMesesHome();
+
+                const mesSel = document.getElementById('homeMesRef')?.value || 'GLOBAL';
+                const incluirCanc = document.getElementById('homeIncluirCanceladas')?.checked ?? true;
+                const startGlobal = document.getElementById('dataInicio1')?.value || '';
+                const endGlobal = document.getElementById('dataFim1')?.value || '';
+                const gestores1 = typeof getGestoresSelecionados === 'function' ? getGestoresSelecionados(1) : null;
+                const origem1 = document.getElementById('filtroOrigem1')?.value || 'Todos';
+
+                const passaPeriodo = (dateStr) => {
+                    if (!dateStr) return false;
+                    if (mesSel !== 'GLOBAL') return dateStr.slice(0, 7) === mesSel;
+                    if (startGlobal && dateStr < startGlobal) return false;
+                    if (endGlobal && dateStr > endGlobal) return false;
+                    return true;
+                };
+
+                const areasResult = [];
+                const allDatesSet = new Set();
+
+                HOME_AREAS_CONFIG.forEach(cfg => {
+                    let rows = [];
+                    let statusTxt = 'Carregado';
+                    let statusCls = 'rv-st-ok';
+
+                    if (cfg.source === 'selic') {
+                        const base = incluirCanc ? rawData.concat(rawDataCanceladas) : rawData;
+                        rows = base
+                            .filter(d =>
+                                passaPeriodo(d.dateStr) &&
+                                (gestores1 === null || gestores1.includes(d.gestor)) &&
+                                (origem1 === 'Todos' || d.origem === origem1)
+                            )
+                            .map(d => ({ dateStr: d.dateStr, qtd: d.volume || 1, fin: Number(d.valor) || 0 }));
+                        if (!rawData.length && !rawDataCanceladas.length) {
+                            statusTxt = 'Sem base';
+                            statusCls = 'rv-st-warn';
+                        }
+                    } else {
+                        const st = boletaStores[cfg.key];
+                        if (!st || !st.loaded) {
+                            statusTxt = 'Carregando...';
+                            statusCls = 'rv-st-info';
+                        } else if (st.error) {
+                            statusTxt = 'CSV ausente';
+                            statusCls = 'rv-st-err';
+                        } else {
+                            rows = st.data
+                                .filter(d => {
+                                    if (!passaPeriodo(d.dateStr)) return false;
+                                    if (!incluirCanc && isCanceladaRV(d.situacao_boleta)) return false;
+                                    if (gestores1 !== null && !gestores1.includes(d.gestor)) return false;
+                                    if (origem1 !== 'Todos' && !origem1.startsWith('Todas') && d.origem_boleta !== origem1) return false;
+                                    return true;
+                                })
+                                .map(d => ({ dateStr: d.dateStr, qtd: 1, fin: Number(d.valor_operacao) || 0 }));
+                        }
+                    }
+
+                    const byDate = {};
+                    let totalQtd = 0;
+                    let totalFin = 0;
+
+                    rows.forEach(r => {
+                        if (!byDate[r.dateStr]) byDate[r.dateStr] = { qtd: 0, fin: 0 };
+                        byDate[r.dateStr].qtd += r.qtd;
+                        byDate[r.dateStr].fin += r.fin;
+                        totalQtd += r.qtd;
+                        totalFin += r.fin;
+                        allDatesSet.add(r.dateStr);
+                    });
+
+                    const daily = Object.keys(byDate).sort().map(dateStr => ({
+                        dateStr,
+                        dateBR: fmtDateBRFromYMD(dateStr),
+                        qtd: byDate[dateStr].qtd,
+                        fin: byDate[dateStr].fin
+                    }));
+
+                    areasResult.push({
+                        ...cfg,
+                        statusTxt,
+                        statusCls,
+                        daily,
+                        byDate,
+                        dias: daily.length,
+                        totalQtd,
+                        totalFin,
+                        mediaDia: daily.length ? totalQtd / daily.length : 0,
+                        ticket: totalQtd ? totalFin / totalQtd : 0
+                    });
+                });
+
+                const allDates = [...allDatesSet].sort();
+                const grandQtd = areasResult.reduce((s, a) => s + a.totalQtd, 0);
+                const grandFin = areasResult.reduce((s, a) => s + a.totalFin, 0);
+                const areasComDados = areasResult.filter(a => a.totalQtd > 0).length;
+
+                // SLA SELIC no mesmo período selecionado da Home
+                const selicAtivas = rawData.filter(d =>
+                    passaPeriodo(d.dateStr) &&
+                    (gestores1 === null || gestores1.includes(d.gestor)) &&
+                    (origem1 === 'Todos' || d.origem === origem1)
+                );
+                const opsSLA = selicAtivas.filter(d => d.leadtime >= 0 && d.leadtime <= 60).length;
+                const slaSelic = selicAtivas.length ? Math.round((opsSLA / selicAtivas.length) * 100) : 0;
+
+                const periodoLabel = mesSel !== 'GLOBAL'
+                    ? `Mês ${mesSel.slice(5, 7)}/${mesSel.slice(0, 4)}`
+                    : (startGlobal && endGlobal ? `${fmtDateBRFromYMD(startGlobal)} a ${fmtDateBRFromYMD(endGlobal)}` : 'Período Base');
+
+                return {
+                    mesSel,
+                    periodoLabel,
+                    allDates,
+                    areas: areasResult,
+                    grandQtd,
+                    grandFin,
+                    areasComDados,
+                    slaSelic
+                };
+            }
+
+            function atualizarHomeVolumetria() {
+                const snap = coletarSnapshotVolumetriaHome();
+                lastHomeSnapshot = snap;
+
+                // 1. KPIs Consolidados
+                const numDias = snap.allDates.length;
+                const mediaDiaGlobal = numDias ? Math.round(snap.grandQtd / numDias) : 0;
+
+                safeSetElement('homePeriodoInfo', 'innerText', `${snap.periodoLabel} • ${numDias} dias úteis`);
+                safeSetElement('kpiHomeVol', 'innerText', snap.grandQtd.toLocaleString('pt-BR'));
+                safeSetElement('kpiHomeVolSub', 'innerText', `${snap.periodoLabel}`);
+                safeSetElement('kpiHomeFin', 'innerText', formatBRLShort(snap.grandFin));
+                safeSetElement('kpiHomeFinSub', 'innerText', `Ticket global: ${formatBRLShort(snap.grandQtd ? snap.grandFin / snap.grandQtd : 0)}`);
+                safeSetElement('kpiHomeMediaDia', 'innerText', mediaDiaGlobal.toLocaleString('pt-BR'));
+                safeSetElement('kpiHomeDiasSub', 'innerText', `${numDias} dias úteis • ${snap.areasComDados} áreas com dados`);
+                safeSetElement('kpiHomeSLA', 'innerText', `${snap.slaSelic}%`);
+
+                // 2. Tabela Resumo Consolidado por Área
+                const tbodyResumo = document.getElementById('homeResumoTbody');
+                if (tbodyResumo) {
+                    tbodyResumo.innerHTML = snap.areas.map(a => {
+                        const share = snap.grandQtd > 0 ? (a.totalQtd / snap.grandQtd) * 100 : 0;
+                        return `
+                            <tr style="cursor:pointer;" onclick="switchArea('${a.areaId}')" title="Abrir detalhamento de ${a.label}">
+                                <td style="font-weight:700; color:#fff;">
+                                    <span style="display:inline-block; width:8px; height:8px; border-radius:50%; background:${a.color}; margin-right:8px;"></span>${a.label}
+                                </td>
+                                <td><span class="rv-st-badge ${a.statusCls}">${a.statusTxt}</span></td>
+                                <td style="text-align:right;">${a.dias}</td>
+                                <td style="text-align:right; font-weight:700; color:var(--accent-cyan);">${a.totalQtd.toLocaleString('pt-BR')}</td>
+                                <td style="text-align:right;">${Math.round(a.mediaDia).toLocaleString('pt-BR')}</td>
+                                <td style="text-align:right; font-weight:600;">${formatBRLShort(a.totalFin)}</td>
+                                <td style="text-align:right; color:#94a3b8;">${formatBRLShort(a.ticket)}</td>
+                                <td style="text-align:right; font-weight:700;">${share.toFixed(1).replace('.', ',')}%</td>
+                            </tr>
+                        `;
+                    }).join('') + `
+                        <tr style="background: rgba(24,228,255,.08); font-weight:800;">
+                            <td style="color:#fff;">TOTAL CONSOLIDADO</td>
+                            <td>-</td>
+                            <td style="text-align:right;">${numDias}</td>
+                            <td style="text-align:right; color:var(--accent-cyan);">${snap.grandQtd.toLocaleString('pt-BR')}</td>
+                            <td style="text-align:right;">${mediaDiaGlobal.toLocaleString('pt-BR')}</td>
+                            <td style="text-align:right; color:var(--success-green);">${formatBRLShort(snap.grandFin)}</td>
+                            <td style="text-align:right;">${formatBRLShort(snap.grandQtd ? snap.grandFin / snap.grandQtd : 0)}</td>
+                            <td style="text-align:right;">100,0%</td>
+                        </tr>
+                    `;
+                }
+
+                // 3. Matriz Diária Lado a Lado (espelho visual da planilha Excel)
+                renderHomeMatrizPlanilha(snap);
+
+                // 4. Gráficos Consolidados
+                renderHomeCharts(snap);
+            }
+
+            function renderHomeMatrizPlanilha(snap) {
+                const wrap = document.getElementById('homeMatrizWrap');
+                if (!wrap) return;
+
+                const areasVisiveis = snap.areas.filter(a => a.daily.length > 0);
+                if (!areasVisiveis.length) {
+                    wrap.innerHTML = '<div class="rv-empty">Nenhum dado carregado para o período selecionado.</div>';
+                    return;
+                }
+
+                const maxRows = Math.max(...areasVisiveis.map(a => a.daily.length));
+                const fmtFinNum = (v) => new Intl.NumberFormat('pt-BR', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(v || 0);
+
+                // Cabeçalho 1: Nome de cada área (colspan=3)
+                const headerAreas = areasVisiveis.map((a, idx) =>
+                    `${idx > 0 ? '<th class="hm-sep"></th>' : ''}<th colspan="3" class="hm-area-group">${a.label}</th>`
+                ).join('');
+
+                // Cabeçalho 2: Data | Quantidade | Financeiro
+                const headerCols = areasVisiveis.map((a, idx) =>
+                    `${idx > 0 ? '<th class="hm-sep"></th>' : ''}<th class="hm-subhead">Data</th><th class="hm-subhead">Quantidade</th><th class="hm-subhead">Financeiro</th>`
+                ).join('');
+
+                // Linhas diárias
+                let bodyRows = '';
+                for (let r = 0; r < maxRows; r++) {
+                    bodyRows += '<tr>' + areasVisiveis.map((a, idx) => {
+                        const sep = idx > 0 ? '<td class="hm-sep"></td>' : '';
+                        const item = a.daily[r];
+                        if (!item) return `${sep}<td></td><td></td><td></td>`;
+                        return `${sep}<td class="hm-date">${item.dateBR}</td><td>${item.qtd.toLocaleString('pt-BR')}</td><td>${fmtFinNum(item.fin)}</td>`;
+                    }).join('') + '</tr>';
+                }
+
+                // Linha PARCIAL
+                const parcialRow = '<tr class="hm-parcial">' + areasVisiveis.map((a, idx) => {
+                    const sep = idx > 0 ? '<td class="hm-sep"></td>' : '';
+                    return `${sep}<td style="text-align:center;">PARCIAL</td><td>${a.totalQtd.toLocaleString('pt-BR')}</td><td>${fmtFinNum(a.totalFin)}</td>`;
+                }).join('') + '</tr>';
+
+                // Linha TOTAL
+                const totalRow = '<tr class="hm-total">' + areasVisiveis.map((a, idx) => {
+                    const sep = idx > 0 ? '<td class="hm-sep"></td>' : '';
+                    return `${sep}<td style="text-align:center;">TOTAL</td><td>${a.totalQtd.toLocaleString('pt-BR')}</td><td>${fmtFinNum(a.totalFin)}</td>`;
+                }).join('') + '</tr>';
+
+                wrap.innerHTML = `
+                    <table class="home-matrix-table">
+                        <thead>
+                            <tr>${headerAreas}</tr>
+                            <tr>${headerCols}</tr>
+                        </thead>
+                        <tbody>
+                            ${bodyRows}
+                            ${parcialRow}
+                            ${totalRow}
+                        </tbody>
+                    </table>
+                `;
+            }
+
+            function renderHomeCharts(snap) {
+                const isFin = homeChartMetric === 'fin';
+                const areasComDados = snap.areas.filter(a => a.totalQtd > 0);
+                const labelsDias = snap.allDates.map(d => `${d.slice(8, 10)}/${d.slice(5, 7)}`);
+
+                // Gráfico 1: Evolução Diária Empilhada por Área
+                const ctxEvol = document.getElementById('chartHomeEvolucao');
+                if (ctxEvol) {
+                    const datasets = areasComDados.map(a => ({
+                        label: a.label,
+                        data: snap.allDates.map(dt => {
+                            const cell = a.byDate[dt];
+                            return cell ? (isFin ? cell.fin : cell.qtd) : 0;
+                        }),
+                        backgroundColor: a.color + 'cc',
+                        borderColor: a.color,
+                        borderWidth: 1,
+                        borderRadius: 4
+                    }));
+
+                    if (charts.homeEvolucao) charts.homeEvolucao.destroy();
+                    charts.homeEvolucao = new Chart(ctxEvol.getContext('2d'), {
+                        type: 'bar',
+                        data: { labels: labelsDias, datasets },
+                        options: {
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            interaction: { mode: 'index', intersect: false },
+                            animation: { duration: 450 },
+                            plugins: {
+                                legend: { position: 'top', labels: { color: '#cbd5e1', usePointStyle: true, boxWidth: 8, font: { size: 10.5 } } },
+                                tooltip: {
+                                    callbacks: {
+                                        label: (ctx) => `${ctx.dataset.label}: ${isFin ? formatBRLShort(ctx.parsed.y) : Math.round(ctx.parsed.y).toLocaleString('pt-BR') + ' ops'}`
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: { stacked: true, grid: { color: 'rgba(255,255,255,.04)' }, ticks: { color: '#94a3b8' } },
+                                y: {
+                                    stacked: true,
+                                    beginAtZero: true,
+                                    grid: { color: 'rgba(255,255,255,.05)' },
+                                    ticks: {
+                                        color: '#94a3b8',
+                                        callback: (v) => isFin ? formatBRLShort(v) : Number(v).toLocaleString('pt-BR')
+                                    }
+                                }
+                            }
+                        }
+                    });
+                }
+
+                // Gráfico 2: Comparativo Total por Área
+                const ctxDist = document.getElementById('chartHomeDistribuicao');
+                if (ctxDist) {
+                    const ordered = [...areasComDados].sort((a, b) => (isFin ? b.totalFin - a.totalFin : b.totalQtd - a.totalQtd));
+                    if (charts.homeDistribuicao) charts.homeDistribuicao.destroy();
+                    charts.homeDistribuicao = new Chart(ctxDist.getContext('2d'), {
+                        type: 'bar',
+                        data: {
+                            labels: ordered.map(a => a.label),
+                            datasets: [{
+                                label: isFin ? 'Financeiro Total' : 'Quantidade Total',
+                                data: ordered.map(a => isFin ? a.totalFin : a.totalQtd),
+                                backgroundColor: ordered.map(a => a.color + 'cc'),
+                                borderColor: ordered.map(a => a.color),
+                                borderWidth: 1,
+                                borderRadius: 7
+                            }]
+                        },
+                        options: {
+                            indexAxis: 'y',
+                            responsive: true,
+                            maintainAspectRatio: false,
+                            animation: { duration: 450 },
+                            plugins: {
+                                legend: { display: false },
+                                tooltip: {
+                                    callbacks: {
+                                        label: (ctx) => isFin ? formatBRLShort(ctx.parsed.x) : `${Math.round(ctx.parsed.x).toLocaleString('pt-BR')} operações`
+                                    }
+                                }
+                            },
+                            scales: {
+                                x: {
+                                    beginAtZero: true,
+                                    grid: { color: 'rgba(255,255,255,.05)' },
+                                    ticks: { color: '#94a3b8', callback: (v) => isFin ? formatBRLShort(v) : Number(v).toLocaleString('pt-BR') }
+                                },
+                                y: { grid: { display: false }, ticks: { color: '#e2e8f0', font: { weight: '600' } } }
+                            }
+                        }
+                    });
+                }
+            }
+
+            function excelColLetter(n) {
+                let s = '';
+                while (n > 0) {
+                    const m = (n - 1) % 26;
+                    s = String.fromCharCode(65 + m) + s;
+                    n = Math.floor((n - 1) / 26);
+                }
+                return s;
+            }
+
+            async function exportarExcelVolumetriaHome() {
+                if (typeof ExcelJS === 'undefined') {
+                    alert('A biblioteca ExcelJS não pôde ser carregada. Verifique a conexão com a internet/CDN.');
+                    return;
+                }
+
+                const snap = lastHomeSnapshot || coletarSnapshotVolumetriaHome();
+                const areasExport = snap.areas.filter(a => a.daily.length > 0);
+                if (!areasExport.length) {
+                    alert('Não há dados de volumetria carregados no período selecionado para exportar.');
+                    return;
+                }
+
+                const wb = new ExcelJS.Workbook();
+                wb.creator = 'Dashboard Saúde da Operação';
+                wb.created = new Date();
+
+                const thinBorder = {
+                    top: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+                    left: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+                    bottom: { style: 'thin', color: { argb: 'FFBFBFBF' } },
+                    right: { style: 'thin', color: { argb: 'FFBFBFBF' } }
+                };
+
+                // =============================================================
+                // ABA 1: VOLUMETRIA DIÁRIA (LAYOUT LADO A LADO DA PLANILHA)
+                // =============================================================
+                const ws = wb.addWorksheet('Volumetria Diaria', {
+                    views: [{ state: 'frozen', ySplit: 3 }]
+                });
+
+                const firstDataRow = 4;
+                const totalDataSlots = Math.max(22, ...areasExport.map(a => a.daily.length));
+                const lastDataRow = firstDataRow + totalDataSlots - 1;
+                const parcialRow = lastDataRow + 2; // 1 linha em branco antes de PARCIAL (como no modelo)
+                const totalRow = parcialRow + 2;    // 1 linha em branco antes de TOTAL
+
+                ws.getRow(2).height = 22;
+                ws.getRow(3).height = 24;
+                ws.getRow(parcialRow).height = 22;
+                ws.getRow(totalRow).height = 24;
+
+                let colCursor = 2; // Começa na coluna B (deixa A como margem)
+                ws.getColumn(1).width = 3;
+
+                areasExport.forEach((area, idx) => {
+                    const cDate = colCursor;
+                    const cQtd = colCursor + 1;
+                    const cFin = colCursor + 2;
+                    const lQtd = excelColLetter(cQtd);
+                    const lFin = excelColLetter(cFin);
+
+                    ws.getColumn(cDate).width = 13;
+                    ws.getColumn(cQtd).width = 14;
+                    ws.getColumn(cFin).width = 24;
+
+                    // Linha 2: Cabeçalho mesclado com nome da área
+                    ws.mergeCells(2, cDate, 2, cFin);
+                    const areaCell = ws.getCell(2, cDate);
+                    areaCell.value = area.label;
+                    areaCell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF1F2937' } };
+                    areaCell.alignment = { horizontal: 'center', vertical: 'middle' };
+                    areaCell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFD9D9D9' } };
+                    for (let c = cDate; c <= cFin; c++) ws.getCell(2, c).border = thinBorder;
+
+                    // Linha 3: Subcabeçalho escuro (Data | Quantidade | Financeiro)
+                    ['Data', 'Quantidade', 'Financeiro'].forEach((lbl, offset) => {
+                        const cell = ws.getCell(3, cDate + offset);
+                        cell.value = lbl;
+                        cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                        cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF3B3838' } };
+                        cell.border = thinBorder;
+                    });
+
+                    // Linhas diárias (com grade completa até lastDataRow)
+                    for (let r = 0; r < totalDataSlots; r++) {
+                        const rowNum = firstDataRow + r;
+                        const item = area.daily[r];
+
+                        const cellD = ws.getCell(rowNum, cDate);
+                        const cellQ = ws.getCell(rowNum, cQtd);
+                        const cellF = ws.getCell(rowNum, cFin);
+
+                        if (item) {
+                            const [yy, mm, dd] = item.dateStr.split('-').map(Number);
+                            cellD.value = new Date(yy, mm - 1, dd);
+                            cellD.numFmt = 'dd/mm/yyyy';
+                            cellQ.value = item.qtd;
+                            cellQ.numFmt = '#,##0';
+                            cellF.value = item.fin;
+                            cellF.numFmt = '#,##0.00';
+                        }
+
+                        cellD.alignment = { horizontal: 'center', vertical: 'middle' };
+                        cellQ.alignment = { horizontal: 'right', vertical: 'middle' };
+                        cellF.alignment = { horizontal: 'right', vertical: 'middle' };
+
+                        [cellD, cellQ, cellF].forEach(c => {
+                            c.font = { name: 'Calibri', size: 10.5, color: { argb: 'FF1F2937' } };
+                            c.border = thinBorder;
+                            if (r % 2 === 1) {
+                                c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF7F8FA' } };
+                            }
+                        });
+                    }
+
+                    // Linha PARCIAL (com fórmulas reais =SUM)
+                    const pLbl = ws.getCell(parcialRow, cDate);
+                    const pQtd = ws.getCell(parcialRow, cQtd);
+                    const pFin = ws.getCell(parcialRow, cFin);
+
+                    pLbl.value = 'PARCIAL';
+                    pQtd.value = { formula: `SUM(${lQtd}${firstDataRow}:${lQtd}${lastDataRow})`, result: area.totalQtd };
+                    pFin.value = { formula: `SUM(${lFin}${firstDataRow}:${lFin}${lastDataRow})`, result: area.totalFin };
+                    pQtd.numFmt = '#,##0';
+                    pFin.numFmt = '#,##0.00';
+
+                    pLbl.alignment = { horizontal: 'center', vertical: 'middle' };
+                    pQtd.alignment = { horizontal: 'right', vertical: 'middle' };
+                    pFin.alignment = { horizontal: 'right', vertical: 'middle' };
+
+                    [pLbl, pQtd, pFin].forEach(c => {
+                        c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FF9C0006' } };
+                        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFCE4D6' } };
+                        c.border = {
+                            top: { style: 'medium', color: { argb: 'FFE05A47' } },
+                            bottom: { style: 'thin', color: { argb: 'FFE05A47' } },
+                            left: { style: 'thin', color: { argb: 'FFE05A47' } },
+                            right: { style: 'thin', color: { argb: 'FFE05A47' } }
+                        };
+                    });
+
+                    // Linha TOTAL (faixa coral/vermelha estilo planilha de referência)
+                    const tLbl = ws.getCell(totalRow, cDate);
+                    const tQtd = ws.getCell(totalRow, cQtd);
+                    const tFin = ws.getCell(totalRow, cFin);
+
+                    tLbl.value = 'TOTAL';
+                    tQtd.value = { formula: `${lQtd}${parcialRow}`, result: area.totalQtd };
+                    tFin.value = { formula: `${lFin}${parcialRow}`, result: area.totalFin };
+                    tQtd.numFmt = '#,##0';
+                    tFin.numFmt = '#,##0.00';
+
+                    tLbl.alignment = { horizontal: 'center', vertical: 'middle' };
+                    tQtd.alignment = { horizontal: 'right', vertical: 'middle' };
+                    tFin.alignment = { horizontal: 'right', vertical: 'middle' };
+
+                    [tLbl, tQtd, tFin].forEach(c => {
+                        c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                        c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE05A47' } };
+                        c.border = thinBorder;
+                    });
+
+                    // Coluna separadora entre blocos
+                    colCursor += 3;
+                    if (idx < areasExport.length - 1) {
+                        ws.getColumn(colCursor).width = 3;
+                        colCursor += 1;
+                    }
+                });
+
+                // =============================================================
+                // ABA 2: RESUMO CONSOLIDADO POR ÁREA
+                // =============================================================
+                const wsRes = wb.addWorksheet('Resumo Consolidado');
+                wsRes.columns = [
+                    { header: 'Área', key: 'area', width: 18 },
+                    { header: 'Período', key: 'periodo', width: 22 },
+                    { header: 'Dias Úteis', key: 'dias', width: 12 },
+                    { header: 'Quantidade Total', key: 'qtd', width: 18 },
+                    { header: 'Média Diária', key: 'media', width: 16 },
+                    { header: 'Financeiro Total (R$)', key: 'fin', width: 26 },
+                    { header: 'Ticket Médio (R$)', key: 'ticket', width: 22 },
+                    { header: '% Share (Qtd)', key: 'share', width: 15 }
+                ];
+
+                const hRow = wsRes.getRow(1);
+                hRow.height = 24;
+                hRow.eachCell(cell => {
+                    cell.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                    cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F2937' } };
+                    cell.alignment = { horizontal: 'center', vertical: 'middle' };
+                    cell.border = thinBorder;
+                });
+
+                const lastResRow = areasExport.length + 1;
+                const totalResRowNum = lastResRow + 1;
+
+                areasExport.forEach((a, i) => {
+                    const rNum = i + 2;
+                    const row = wsRes.addRow({
+                        area: a.label,
+                        periodo: snap.periodoLabel,
+                        dias: a.dias,
+                        qtd: a.totalQtd,
+                        media: { formula: `IF(C${rNum}>0,D${rNum}/C${rNum},0)`, result: a.mediaDia },
+                        fin: a.totalFin,
+                        ticket: { formula: `IF(D${rNum}>0,F${rNum}/D${rNum},0)`, result: a.ticket },
+                        share: { formula: `IF($D$${totalResRowNum}>0,D${rNum}/$D$${totalResRowNum},0)`, result: snap.grandQtd ? a.totalQtd / snap.grandQtd : 0 }
+                    });
+                    row.getCell(3).numFmt = '#,##0';
+                    row.getCell(4).numFmt = '#,##0';
+                    row.getCell(5).numFmt = '#,##0.0';
+                    row.getCell(6).numFmt = '#,##0.00';
+                    row.getCell(7).numFmt = '#,##0.00';
+                    row.getCell(8).numFmt = '0.0%';
+                    row.eachCell(c => {
+                        c.font = { name: 'Calibri', size: 10.5 };
+                        c.border = thinBorder;
+                    });
+                });
+
+                const totResRow = wsRes.addRow({
+                    area: 'TOTAL GERAL',
+                    periodo: snap.periodoLabel,
+                    dias: snap.allDates.length,
+                    qtd: { formula: `SUM(D2:D${lastResRow})`, result: snap.grandQtd },
+                    media: { formula: `IF(C${totalResRowNum}>0,D${totalResRowNum}/C${totalResRowNum},0)`, result: snap.allDates.length ? snap.grandQtd / snap.allDates.length : 0 },
+                    fin: { formula: `SUM(F2:F${lastResRow})`, result: snap.grandFin },
+                    ticket: { formula: `IF(D${totalResRowNum}>0,F${totalResRowNum}/D${totalResRowNum},0)`, result: snap.grandQtd ? snap.grandFin / snap.grandQtd : 0 },
+                    share: 1
+                });
+                totResRow.height = 24;
+                totResRow.getCell(3).numFmt = '#,##0';
+                totResRow.getCell(4).numFmt = '#,##0';
+                totResRow.getCell(5).numFmt = '#,##0.0';
+                totResRow.getCell(6).numFmt = '#,##0.00';
+                totResRow.getCell(7).numFmt = '#,##0.00';
+                totResRow.getCell(8).numFmt = '0.0%';
+                totResRow.eachCell(c => {
+                    c.font = { name: 'Calibri', size: 11, bold: true, color: { argb: 'FFFFFFFF' } };
+                    c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE05A47' } };
+                    c.border = thinBorder;
+                });
+
+                // Download do .xlsx
+                const buffer = await wb.xlsx.writeBuffer();
+                const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+                const url = URL.createObjectURL(blob);
+                const a = document.createElement('a');
+                const sufixo = snap.mesSel !== 'GLOBAL' ? snap.mesSel : toYMDRV(new Date());
+                a.href = url;
+                a.download = `Volumetria_Consolidada_${sufixo}.xlsx`;
+                a.click();
+                URL.revokeObjectURL(url);
+            }
